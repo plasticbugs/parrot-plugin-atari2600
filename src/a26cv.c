@@ -159,12 +159,12 @@ HOT void a26cv_frame(void) {
     }
 }
 
-// line y as it's shown: 160 colours
+// line y as it's shown: 160 colours, A26_OBJ set in the sprites'
 HOT static const uint8_t *line_of(int y, uint8_t *to) {
     const uint32_t *p = (const uint32_t *)(const void *)(a26cv_px + (y - TOP) * A26_W);
     uint32_t *const out = (uint32_t *)(void *)to;
     if (!hist_any[y] || !a26cv_steady) {
-        for (int i = 0; i < A26_W / 4; i++) out[i] = p[i] & 0x7f7f7f7fu;
+        for (int i = 0; i < A26_W / 4; i++) out[i] = p[i];
         return to;
     }
     for (int i = 0; i < A26_W / 4; i++) {
@@ -177,7 +177,7 @@ HOT static const uint8_t *line_of(int y, uint8_t *to) {
                 if ((held[b >> 3] >> (b & 7) & 1) || ((b & 3) == 2 && !sprite_near(y - TOP, i * 4 + s / 8))) w = (w & ~(255u << s)) | (l & 255u << s);
             }
         }
-        out[i] = w & 0x7f7f7f7fu;
+        out[i] = w;
     }
     return to;
 }
@@ -351,9 +351,37 @@ HOT static void merge(const uint8_t *a, const uint8_t *u, const uint8_t *v, cons
 
 static int banner_left;                 // TV frames a message at the bottom stays
 
+// More than two colours in 8 columns, which the TMS9918 can't show: the two
+// that cover the most, but a sprite's colour goes before the playfield's and
+// the background's, so that a shot or a thin sprite isn't lost. (col: the
+// colours, src: the 2600's pixels they're from.) What's left takes the other
+// one's colour, so the sprite keeps its shape.
+static __attribute__((noinline)) HOT void two_of(uint8_t col[8], const uint8_t src[8]) {
+    uint8_t n[16] = {0};
+    uint16_t sprite = 0;
+    for (int i = 0; i < 8; i++) {
+        n[col[i]]++;
+        if (src[i] & A26_OBJ) sprite |= (uint16_t)(1u << col[i]);
+    }
+    int a = 0, b = 0;
+    for (int k = 1; k < 16; k++)
+        if (n[k] && n[k] + (sprite >> k & 1) * 4 > (a ? n[a] + (sprite >> a & 1) * 4 : 0)) a = k;
+    for (int k = 1; k < 16; k++)
+        if (k != a && n[k] && n[k] + (sprite >> k & 1) * 4 > (b ? n[b] + (sprite >> b & 1) * 4 : 0)) b = k;
+    const bool sa = sprite >> a & 1, sb = sprite >> b & 1;
+    const uint8_t rest = (uint8_t)(sa != sb ? (sa ? b : a) : n[a] >= n[b] ? a : b);
+    for (int i = 0; i < 8; i++)
+        if (col[i] != a && col[i] != b) col[i] = rest;
+}
+
+// The shape a 2600 has on a TV: its pixel is one and a half of the
+// TMS9918's, so 2 columns and 1 in turns, 16 pixels to 3 cells, and the 160
+// are 240 columns with a black cell at each side.
+#define FIRST 1
 HOT void a26cv_picture(void) {
     static uint8_t __attribute__((aligned(4))) buf[4][A26_W], merged[A26_W];
-    static const uint8_t none[A26_W];
+    static const uint8_t __attribute__((aligned(4))) none[A26_W];
+    static const uint8_t from[3][8] = {{0, 0, 1, 2, 2, 3, 4, 4}, {5, 6, 6, 7, 8, 8, 9, 10}, {10, 11, 12, 12, 13, 14, 14, 15}};
     int have[4] = {-1, -1, -1, -1};
     age += A26CV_EVERY;
     if (!winn || (age & (age < 80 ? 31 : 7)) == 0) window_look();
@@ -372,7 +400,7 @@ HOT void a26cv_picture(void) {
         const int y = row_src[r];
         const uint8_t *l = none;
         uint8_t bk = 0;
-        if (y >= 0) {
+        if (y >= 0 && y < A26_LINES) {
             bk = a26_line_bk[y];
             const uint8_t *s[4];
             for (int k = row_pair[r] ? -1 : 0; k <= (row_pair[r] ? 2 : 0); k++) {
@@ -394,28 +422,43 @@ HOT void a26cv_picture(void) {
             }
         }
         const bool all = all_again || shown_bk[r] != bk;
-        uint8_t *const was = shown[r];
         shown_bk[r] = bk;
         const uint8_t *const m = map[bk];
         const unsigned base = (unsigned)((r >> 3) * 256 + (r & 7));
         bool changed = false;
-        for (int cx = 0; cx < 32; cx++) {                   // 5 pixels to 8 columns: 2 1 2 1 2
-            const uint8_t *const p = l + 5 * cx;
-            uint8_t *const o = was + 5 * cx;
-            uint32_t a, b;
-            memcpy(&a, p, 4);
-            memcpy(&b, o, 4);
-            if (a == b && p[4] == o[4] && !all) continue;
-            memcpy(o, &a, 4);
-            o[4] = p[4];
-            uint8_t c[8];
-            c[0] = c[1] = MAP(m, p[0]);
-            c[2] = MAP(m, p[1]);
-            c[3] = c[4] = MAP(m, p[2]);
-            c[5] = MAP(m, p[3]);
-            c[6] = c[7] = MAP(m, p[4]);
-            arc_screen_span(&a26cv_screen, base + (unsigned)cx * 8, c);
-            changed = true;
+        const uint32_t *p = (const uint32_t *)(const void *)l;
+        uint32_t *o = (uint32_t *)(void *)shown[r];
+        for (int g = 0; g < A26_W / 16; g++, p += 4, o += 4) {
+            const uint32_t d0 = p[0] ^ o[0], d1 = p[1] ^ o[1], d2 = p[2] ^ o[2], d3 = p[3] ^ o[3];
+            if (!(d0 | d1 | d2 | d3) && !all) continue;
+            o[0] = p[0], o[1] = p[1], o[2] = p[2], o[3] = p[3];
+            // which of its 3 cells: pixels 0-4, 5-10, 10-15
+            const uint32_t d[3] = {d0 | (d1 & 0xff), (d1 & 0xffffff00u) | (d2 & 0xffffffu), (d2 & 0xffff0000u) | d3};
+            const uint8_t *const px = (const uint8_t *)p;
+            for (int k = 0; k < 3; k++) {
+                if (!d[k] && !all) continue;
+                const uint8_t *const f = from[k];
+                uint8_t c[8];
+                uint32_t seen = 0;
+                for (int i = 0; i < 8; i++) {
+                    const uint8_t v = px[f[i]] & 127;
+                    c[i] = MAP(m, v);
+                    seen |= 1u << c[i];
+                }
+                seen &= seen - 1;
+                if (seen & (seen - 1)) {
+                    uint8_t src[8];
+                    for (int i = 0; i < 8; i++) src[i] = px[f[i]];
+                    two_of(c, src);
+                }
+                arc_screen_span(&a26cv_screen, base + (unsigned)(FIRST + g * 3 + k) * 8, c);
+                changed = true;
+            }
+        }
+        if (all_again) {                                    // the sides
+            static const uint8_t black[8] = {1, 1, 1, 1, 1, 1, 1, 1};
+            arc_screen_span(&a26cv_screen, base, black);
+            arc_screen_span(&a26cv_screen, base + 31 * 8, black);
         }
         if (changed) arc_screen_band(&a26cv_screen, (unsigned)(r >> 3));
     }

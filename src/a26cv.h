@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Parrot Cart contributors
 //
 // a26cv.h -- the 2600's picture and sound on the ColecoVision: its 160
-// pixels as 256 (5 to each 8, 2 1 2 1 2), its lines as 192, its colours as
+// pixels as 240 (2 1 2 1, a TV's shape), its lines as 192, its colours as
 // the TMS9918's, sprites that flicker held still, and the lists that send
 // it all (lib/arcade's Graphics II screen).
 //

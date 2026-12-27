@@ -16,6 +16,8 @@ Plays Atari 2600 games on the ColecoVision. Press A on an `.a26` or `.bin` file 
 - A USB pad: the d-pad or left stick is the stick, any face button is fire, + is Reset and - is Select.
 - RESET, or both fire buttons and \* held for 2 seconds: back to the cart's menu.
 
+The picture keeps the shape it has on a TV, with a thin black border at each side.
+
 ## What it needs
 
 - Games as `.a26` or `.bin` files of up to 256 KB, anywhere on the card. Its folder is `/Atari 2600`.
