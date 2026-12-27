@@ -284,6 +284,39 @@ static void program(const char *path, bool pal) {
     CHECK(found, "no 872 Hz tone");
 }
 
+// two greys side by side with no sprite between them, one colour on the console
+// at first: they part after a second, once, and the other colour sets part them too
+static void greys(void) {
+    static const uint8_t code[] = {
+        0x78, 0xd8, 0xa2, 0xff, 0x9a, 0x86, 0x0e, 0x86, 0x0f,                       // PF1, PF2 on
+        0xa9, 0x02, 0x85, 0x00, 0x85, 0x02, 0x85, 0x02, 0x85, 0x02, 0xa9, 0x00, 0x85, 0x00,
+        0xa9, 0x00, 0xa2, 39, 0x20, 0x40, 0xf0, 0xa9, 0x08, 0xa2, 120, 0x20, 0x40, 0xf0,   // a colour, and its lines
+        0xa9, 0x0a, 0xa2, 60, 0x20, 0x40, 0xf0, 0xa9, 0x94, 0xa2, 40, 0x20, 0x40, 0xf0, 0x4c, 0x09, 0xf0};
+    static const uint8_t lines[] = {0x85, 0x08, 0x85, 0x02, 0xca, 0xd0, 0xfb, 0x60};       // $F040
+    for (int set = 0; set < 3; set++) {
+        memset(rom, 0xea, 4096);
+        memcpy(rom, code, sizeof code);
+        memcpy(rom + 0x40, lines, sizeof lines);
+        rom[0xffc] = 0, rom[0xffd] = 0xf0;
+        a26_load(rom, 4096, work);
+        a26cv_init();
+        a26cv_start();
+        a26_out = a26cv_px;
+        a26cv_set_colours(set);
+        run(40);
+        CHECK(a26_lines == 262, "the greys' program has %d lines", a26_lines);
+        const uint8_t dark = a26cv_colour(4, 0);
+        if (!set) CHECK(a26cv_colour(5, 0) == dark, "the greys differ from the start");
+        run(260);
+        CHECK(a26cv_colour(5, 0) == 15 && a26cv_colour(4, 0) == (set == 2 ? 15 : dark), "set %d: greys %d %d", set, a26cv_colour(4, 0), a26cv_colour(5, 0));
+        CHECK(set != 2 || a26cv_colour(3, 0) != 15, "set 2: $06 is white too");
+        const uint32_t was = colour_map();
+        run(1500);
+        CHECK(colour_map() == was, "the colours went on changing");
+    }
+    a26cv_set_colours(0);
+}
+
 // HMOVE as the line ends (its write on cycle 73): the counts run in the next
 // line's blank but the blank isn't longer, so 0 is 8 pixels to the left and
 // no line gets the black at its left
@@ -331,6 +364,7 @@ int main(int argc, char **argv) {
         other_colours(argv[2], true);
     }
     late_hmove();
+    greys();
     printf(bad ? "%d FAILED\n" : "the 2600: all right\n", bad);
     return bad != 0;
 }

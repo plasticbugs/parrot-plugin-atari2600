@@ -20,9 +20,9 @@ def rgb(c, pal):
         out = out << 8 | int(255 * min(1, max(0, x) ** (1.2 if pal else .9)) + .5)
     return out
 
-print("""// The 2600's colours as 0xRRGGBB, NTSC then PAL, a hue (8 brightnesses) a line,
+print("""// The 2600's colours as red, green, blue, NTSC then PAL, a hue (8 brightnesses) a line,
 // made by the formula in MAME's tia.cpp (MAME, BSD-3-Clause, Wilbert Pol and
 // Stefan Jokisch: LICENSE-MAME). tools/palette.py makes this file.""")
 for p in (0, 1):
     for c in range(0, 128, 8):
-        print(" ".join("0x%06x," % rgb(c + k, p) for k in range(8)))
+        print(" ".join("{0x%02x, 0x%02x, 0x%02x}," % tuple(rgb(c + k, p).to_bytes(3, "big")) for k in range(8)))

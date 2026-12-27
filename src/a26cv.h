@@ -49,5 +49,10 @@ uint32_t a26cv_rgb(unsigned c, bool pal);           // a 2600 colour (0-127) as 
 uint8_t a26cv_colour(unsigned c, unsigned bk);      // its TMS9918 colour on background bk
 // the lines shown now: the first, and how many (192: one for one. More: some become one)
 void a26cv_window(int *first, int *n);
+// For a preview, after a26cv_start(): the place is found by frame `to` (112 in
+// a game), from what's there after frame `from`. Or it's known, from before.
+void a26cv_hurry(int from, int to);
+void a26cv_place(int first, int n, bool pal);
+bool a26cv_settled(void);       // the place and the standard are found (they hardly change after that)
 // a line's 160 colours as they're shown, flicker held still (to: 160 bytes, 4-byte aligned)
 void a26cv_line(int y, uint8_t *to);
