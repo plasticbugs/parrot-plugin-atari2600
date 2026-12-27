@@ -35,7 +35,7 @@ projects and keep their original licenses:
 | `src/a26tia.c` | what the TIA's objects do on each colour clock, from [6502.ts](https://github.com/6502ts/6502.ts)'s TIA (Christian Speckner and contributors), in C, run another way | MIT (`src/LICENSE-6502TS`) |
 | `src/a26cart.c` | the carts and how to tell them apart, from [MAME](https://github.com/mamedev/mame)'s `src/devices/bus/vcs/` (`vcs_slot.cpp`, `rom.cpp`, `dpc.cpp`, `scharger.cpp`: Fabio Priuli, Cowering), and a few signatures from 6502.ts's `CartridgeDetector` | BSD 3-Clause (`src/LICENSE-MAME`) and MIT (`src/LICENSE-6502TS`) |
 | `src/a26cv.c` | the 2600's colours (`a26cv_rgb`), from MAME's `tia.cpp` (Wilbert Pol, Stefan Jokisch) | BSD 3-Clause (`src/LICENSE-MAME`) |
-| `tools/titles.py`'s output, `TITLES.DAT` (not in this repository) | the games' titles, years and makers, from MAME's software list `hash/a2600.xml` | CC0 1.0 |
+| `data/TITLES.DAT` | the games' titles, years and makers by their CRC-32, from [MAME](https://github.com/mamedev/mame)'s software list `hash/a2600.xml`, made by `tools/titles.py` | CC0 1.0 |
 | `cmake/pico_sdk_import.cmake` | from the [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) | BSD 3-Clause |
 | `tools/licenses/GPL-2.0.txt`, `GPL-3.0.txt`, `LGPL-2.1.txt` | the GNU licenses, as the [Free Software Foundation](https://www.gnu.org/licenses/) publishes them | verbatim copies, as each text allows |
 | `tools/licenses/Apache-2.0.txt` | the Apache License 2.0, as the [Apache Software Foundation](https://www.apache.org/licenses/) publishes it | verbatim copy |

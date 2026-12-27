@@ -1,2 +1,4 @@
 # test fixtures compared byte for byte: no CRLF on Windows checkouts
 lua/test/scripts/* -text
+# the games' names, from MAME's list (tools/titles.py)
+data/TITLES.DAT binary

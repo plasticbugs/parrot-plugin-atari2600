@@ -1,5 +1,6 @@
 # A version tag (v1.2.3) builds the plugin and makes a GitHub release with
-# the .CVP and the screenshots attached: what the plugin registry reads.
+# the .CVP and the screenshots attached: what the plugin registry reads. The
+# games' names for the browser (data/TITLES.DAT) go with them.
 # docs/release-checklist.md has what to do before you tag.
 name: Release
 
@@ -60,4 +61,4 @@ jobs:
           sha256sum "$CVP"
           if [ -f RELEASE_NOTES.md ]; then notes="--notes-file RELEASE_NOTES.md"; else notes="--generate-notes"; fi
           # shellcheck disable=SC2086
-          gh release create "$TAG" "$CVP" $SHOTS --verify-tag --title "$TAG" $notes
+          gh release create "$TAG" "$CVP" data/TITLES.DAT $SHOTS --verify-tag --title "$TAG" $notes
