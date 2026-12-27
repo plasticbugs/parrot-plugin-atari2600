@@ -173,9 +173,9 @@ void a26_known_ctl(uint32_t crc) {
         {0xce7268b3, A26_STICK}, {0x3b0ffd89, A26_STICK},   // Space Canyon, Space Cavern
         {0x360cd741, A26_DRIVING},                          // Indy 500
     };
-    static const uint32_t second[] = {0xe4bc89c4, 0xb37eec6c, 0x9e36d347, 0x3f666a73};    // Video Olympics, Jedi Arena, Street Racer
+    static const uint32_t second[] = {0xe4bc89c4, 0xb37eec6c, 0x9e36d347, 0x3f666a73, 0x9b97c3da};    // Video Olympics, Jedi Arena, Street Racer, Demons to Diamonds
     swapped = false;
-    for (unsigned i = 0; i < 4; i++) swapped |= second[i] == crc;
+    for (unsigned i = 0; i < sizeof second / sizeof second[0]; i++) swapped |= second[i] == crc;
     known = -1;
     for (unsigned i = 0; i < sizeof games / sizeof games[0]; i++)
         if (games[i].crc == crc) known = (int8_t)games[i].ctl;
