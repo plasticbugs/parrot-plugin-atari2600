@@ -339,14 +339,16 @@ static HOT void sbc_dec(uint8_t *a, uint8_t *pp, uint32_t *pnz, uint8_t v) {
     case base + 0x0e: ABS(); RMW(OP); break; \
     case base + 0x16: ZPI(x); RMW(OP); break; \
     case base + 0x1e: ABSI(x, 1); RMW(OP); break;
+// (games hardly use these: the seven of a group share one body, which saves 5 KB)
 #define ILLEGAL(base, OP) \
-    case base + 0x03: INDX(); RMW(OP); break; \
-    case base + 0x07: ZP(); RMW(OP); break; \
-    case base + 0x0f: ABS(); RMW(OP); break; \
-    case base + 0x13: INDY(1); RMW(OP); break; \
-    case base + 0x17: ZPI(x); RMW(OP); break; \
-    case base + 0x1b: ABSI(y, 1); RMW(OP); break; \
-    case base + 0x1f: ABSI(x, 1); RMW(OP); break;
+    case base + 0x03: INDX(); goto OP##_; \
+    case base + 0x07: ZP(); goto OP##_; \
+    case base + 0x0f: ABS(); goto OP##_; \
+    case base + 0x13: INDY(1); goto OP##_; \
+    case base + 0x17: ZPI(x); goto OP##_; \
+    case base + 0x1b: ABSI(y, 1); goto OP##_; \
+    case base + 0x1f: ABSI(x, 1); \
+    OP##_: RMW(OP); break;
 // the stores whose value is ANDed with the address's high byte + 1
 #define SH(v) do { const uint8_t h_ = (uint8_t)((v) & (t2 + 1)); if ((ea >> 8) != t2) ea = (uint16_t)(h_ << 8 | (ea & 255)); WR(ea, h_); } while (0)
 
