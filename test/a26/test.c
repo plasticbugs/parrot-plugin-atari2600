@@ -219,11 +219,11 @@ static int sprites(int *x) {                                // the runs of other
     return n;
 }
 
-static void program(const char *path, bool pal) {
+static bool start(const char *path) {
     FILE *const f = fopen(path, "rb");
     if (!f || fread(rom, 1, 4096, f) != 4096) {
         CHECK(false, "%s", path);
-        return;
+        return false;
     }
     fclose(f);
     CHECK(!a26_load(rom, 4096, work), "it doesn't load");
@@ -232,6 +232,32 @@ static void program(const char *path, bool pal) {
     a26cv_init();
     a26cv_start();
     a26_out = a26cv_px;
+    return true;
+}
+// every colour on every background, as the console shows them
+static uint32_t colour_map(void) {
+    uint32_t h = 0;
+    for (unsigned b = 0; b < 128; b++)
+        for (unsigned c = 0; c < 128; c++) h = h * 31 + a26cv_colour(c, b);
+    return h;
+}
+// the player picks the other standard's colours: they change, the speed doesn't
+static void other_colours(const char *path, bool pal) {
+    static uint32_t own[2], other[2];
+    if (!start(path)) return;
+    run(60);
+    a26cv_set_colours(3);
+    other[pal] = colour_map();
+    run(30);
+    CHECK(a26_lines == (pal ? 312 : 262) && a26cv_pal == pal, "the other colours changed the lines (%d)", a26_lines);
+    a26cv_set_colours(0);
+    own[pal] = colour_map();
+    CHECK(own[pal] != other[pal], "NTSC and PAL colours are the same");
+    if (pal) CHECK(own[0] == other[1] && own[1] == other[0], "a game's other colours aren't the other standard's");
+}
+
+static void program(const char *path, bool pal) {
+    if (!start(path)) return;
     int x0 = 0, x1 = 0;
     run(60);
     CHECK(a26_lines == (pal ? 312 : 262), "%d lines", a26_lines);
@@ -265,6 +291,8 @@ int main(int argc, char **argv) {
     if (argc > 2) {
         program(argv[1], false);
         program(argv[2], true);
+        other_colours(argv[1], false);
+        other_colours(argv[2], true);
     }
     printf(bad ? "%d FAILED\n" : "the 2600: all right\n", bad);
     return bad != 0;

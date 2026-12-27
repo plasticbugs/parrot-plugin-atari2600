@@ -26,7 +26,9 @@ extern uint8_t a26cv_px[A26_W * A26_ROWS];
 extern arc_screen_t a26cv_screen;
 extern bool a26cv_pal;          // the game's picture is a PAL one (by its lines)
 extern bool a26cv_steady;       // hold flickering sprites still (true at the start)
-void a26cv_set_colours(int set);  // 0: the game's own (at the start), 1 and 2: every hue one step on, or back
+// 0: the game's own (at the start), 1 and 2: every hue one step on, or back,
+// 3: PAL colours for a game with NTSC's lines, or the other way round
+void a26cv_set_colours(int set);
 int a26cv_colour_set(void);
 
 void a26cv_init(void);

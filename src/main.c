@@ -129,12 +129,16 @@ int rom_more(int sectors) {
     return rom_at * 512 < size;
 }
 static bool store_is_open;
+static bool pal60;                          // PAL colours at 60 Hz, by the file's name: it starts with set 3, and
+                                            // what's kept in its flags is the set XOR 3 (0 is where a game starts)
 const char *rom_start(uint32_t *crc) {
     *crc = a26_crc32(rom, (uint32_t)file.size);
     const char *const err = a26_load(rom, (uint32_t)file.size, work);
     if (!err) {
         const unsigned f = store_is_open ? st_flags(*crc) : 0;
-        a26cv_set_colours(f & ST_TINT1 ? 1 : f & ST_TINT2 ? 2 : 0);
+        pal60 = false;
+        for (const char *s = file.name; *s; s++) pal60 |= (s[0] & 0xdf) == 'P' && (s[1] & 0xdf) == 'A' && (s[2] & 0xdf) == 'L' && s[3] == '6' && s[4] == '0';
+        a26cv_set_colours((int)(f / ST_TINT1 & 3) ^ (pal60 ? 3 : 0));
         a26cv_start();
         a26_out = a26cv_px;
     }
@@ -217,10 +221,11 @@ static uint32_t back_since;
 static bool back_on, back_told, shot_sent;
 static void next_colours(void) {
     static const char *const names[] = {"  COLORS: AUTO", "  COLORS: SHIFTED ONE WAY", "  COLORS: SHIFTED THE OTHER WAY"};
-    const int set = (a26cv_colour_set() + 1) % 3;
+    const int set = (a26cv_colour_set() + 1) & 3;
+    const unsigned keep = (unsigned)(pal60 ? set ^ 3 : set) * ST_TINT1;
     a26cv_set_colours(set);
-    a26cv_banner(names[set]);
-    if (store_is_open) st_set_flags(playing, set == 1 ? ST_TINT1 : set == 2 ? ST_TINT2 : 0, (set == 1 ? 0 : ST_TINT1) | (set == 2 ? 0 : ST_TINT2));
+    a26cv_banner(set < 3 ? names[set] : a26cv_pal ? "  NTSC COLORS" : "  PAL COLORS");
+    if (store_is_open) st_set_flags(playing, keep, (ST_TINT1 | ST_TINT2) & ~keep);
 }
 static bool leaving(bool photo, bool back) {
     if (photo && !photo_was) {

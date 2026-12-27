@@ -36,7 +36,7 @@
 #define ST_GAMES    2048                // GAMES.DAT's room
 #define ST_RECS     1024                // STATE.DAT's
 
-enum { ST_FAV = 1, ST_NOPIC = 2, ST_PLAYED = 4, ST_TINT1 = 8, ST_TINT2 = 16 };       // a game's flags
+enum { ST_FAV = 1, ST_NOPIC = 2, ST_PLAYED = 4, ST_TINT1 = 8, ST_TINT2 = 16 };       // a game's flags (the last two: its colour set)
 enum { ST_OK, ST_READONLY, ST_FULL };                   // why nothing (more) is kept
 
 typedef struct { uint32_t clus, size, name, crc; } st_game_t;       // GAMES.DAT's record

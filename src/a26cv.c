@@ -97,8 +97,8 @@ static COLD uint8_t other(const int alike[16], int ref, int by, bool up) {
 static int set;
 static uint32_t colour_of(unsigned c) {
     const int hue = (int)(c >> 3), step = a26cv_pal ? 2 : 1, first = a26cv_pal ? 2 : 1, n = a26cv_pal ? 12 : 15;
-    if (set && hue >= first && hue < first + n) c = (unsigned)(first + (hue - first + (set == 1 ? step : n - step)) % n) << 3 | (c & 7);
-    return a26cv_rgb(c, a26cv_pal);
+    if (set && set < 3 && hue >= first && hue < first + n) c = (unsigned)(first + (hue - first + (set == 1 ? step : n - step)) % n) << 3 | (c & 7);
+    return a26cv_rgb(c, a26cv_pal != (set == 3));
 }
 
 static struct { uint8_t bk, a, b, n; } meet[16];            // sprites that can't be told from what's beside them
