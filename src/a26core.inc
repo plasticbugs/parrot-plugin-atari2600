@@ -2,15 +2,14 @@
 // Copyright (c) 2026 Parrot Cart contributors
 //
 // a26core.inc -- the 6507's instructions, until the frame is over. a26cpu.c
-// includes it twice.
+// includes it.
 
-static CPU_OPT void CPU_RUN(void) {
+static HOT void cpu_run(void) {
     uint16_t pc = cpu.pc, ea;
     uint8_t a = cpu.a, x = cpu.x, y = cpu.y, s = cpu.s, p, m;
     uint32_t nz, t, t2, cyc = a26_cyc;
     uint8_t bus = a26_bus;
-    const uint32_t ram_mask = a26_stack ? 0x1380 : 0x1280;  // which writes are RAM and nothing else (an FE cart watches the stack)
-    (void)ram_mask;
+    const uint32_t ram_mask = a26_ram_mask;
     UNPACK(cpu.p);
     while (LIKELY(cyc < a26_until)) {
         switch (RD(pc++)) {

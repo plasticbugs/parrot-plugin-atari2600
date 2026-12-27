@@ -76,9 +76,9 @@ static void __attribute__((noreturn)) stop(const char *what, const char *more, c
 }
 
 // ---- the game's file --------------------------------------------------------------------
-// Up to 34 KB in RAM (nearly every game). A bigger one goes in the PSRAM,
+// Up to 16 KB in RAM (nearly every game). A bigger one goes in the PSRAM,
 // which is slower to read, but its cache holds what a frame needs.
-#define ROM_RAM 0x8800
+#define ROM_RAM 0x4200
 static uint8_t __attribute__((aligned(4))) rom_ram[ROM_RAM];
 static uint8_t *rom = rom_ram;
 static uint8_t __attribute__((aligned(4))) work[A26_WORK];

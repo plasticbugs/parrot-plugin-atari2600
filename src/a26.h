@@ -94,8 +94,9 @@ extern void (*a26_tia_tap)(unsigned reg, unsigned value, uint32_t cyc);
 // the cart's 4 KB as 32 pages of 128 bytes; NULL pages go through a26_cart_read
 extern const uint8_t *a26_map[64];            // the 6507's 8 KB by 128 bytes (NULL: a chip, or a switch), the cart last
 #define a26_page (a26_map + 32)
-extern void (*a26_snoop)(uint16_t a, uint8_t v);    // every access, for carts that watch the bus
-extern bool a26_watching;
+extern void (*a26_snoop)(uint16_t a, uint8_t v);    // every access that isn't plain RAM or ROM, for carts that watch the bus
+extern bool a26_hooks;
+extern uint32_t a26_ram_mask;                 // which writes are the RAM and nothing else: (address & this) == $80
 extern void (*a26_low_write)(unsigned r, uint8_t v);    // writes to $00-$3F, for carts switched there
 extern const uint8_t *a26_latch_page;       // when set: a read of $F0xx comes from here, and
 extern uint8_t a26_latch;                   // leaves its address here (the Supercharger)

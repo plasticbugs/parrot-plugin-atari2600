@@ -21,7 +21,8 @@ uint8_t a26_ram[128];
 uint32_t a26_cyc;
 uint8_t a26_bus;
 bool a26_jammed;
-bool a26_watching;                              // the 6507 that shows a26_snoop every access runs
+bool a26_hooks;                                 // one of a26_snoop, a26_stack, a26_low_write is set
+uint32_t a26_ram_mask;                          // which writes are the RAM and nothing else: (address & this) == $80
 uint32_t a26_until;                             // the instructions stop at this cycle
 a26_in_t a26_in;
 
@@ -167,20 +168,26 @@ static HOT __attribute__((noinline)) uint8_t rd_other(uint16_t a) {
     if (a & 0x1000) return a26_cart_read(a & 0xfff);
     if (!(a & 0x80)) return a26_tia_read(a & 15);
     if (a & 0x200) return riot_read(a);
-    if (UNLIKELY(a26_stack != NULL)) a26_stack(a, a26_ram[a & 127]);
     return a26_ram[a & 127];
 }
 static HOT __attribute__((noinline)) void wr_other(uint16_t a, uint8_t v) {
     if (a & 0x1000) a26_cart_write(a & 0xfff, v);
-    else if (!(a & 0x80)) {
-        a26_tia_write(a & 0x3f, v);
-        if (a26_low_write && !(a & 0x1fc0)) a26_low_write(a & 0x3f, v);     // (not its mirrors)
-    }
+    else if (!(a & 0x80)) a26_tia_write(a & 0x3f, v);
     else if (a & 0x200) riot_write(a, v);
-    else {
-        a26_ram[a & 127] = v;
-        if (UNLIKELY(a26_stack != NULL)) a26_stack(a, v);
-    }
+    else a26_ram[a & 127] = v;
+}
+// the same with a cart that watches the bus (a26_hooks): each has one of these
+static HOT __attribute__((noinline)) uint8_t rd_hooked(uint16_t a) {
+    const uint8_t v = rd_other(a);
+    if (a26_stack && (a & 0x1280) == 0x80) a26_stack(a, v);
+    if (a26_snoop) a26_snoop(a & 0x1fff, v);
+    return v;
+}
+static HOT __attribute__((noinline)) void wr_hooked(uint16_t a, uint8_t v) {
+    wr_other(a, v);
+    if (a26_low_write && !(a & 0x1fc0)) a26_low_write(a & 0x3f, v);         // (not the TIA's mirrors)
+    if (a26_stack && (a & 0x1280) == 0x80) a26_stack(a, v);
+    if (a26_snoop) a26_snoop(a & 0x1fff, v);
 }
 
 // ---- the 6507 ---------------------------------------------------------------------------
@@ -217,10 +224,12 @@ void a26_cpu_reset(void) {
 #define ZPI(i) do { ea = IMM(); DUMMY(ea); ea = (uint8_t)(ea + (i)); } while (0)
 #define ABS() do { ea = IMM(); ea |= (uint16_t)(IMM() << 8); } while (0)
 #define ABSI(i, always) do { t = IMM(); t2 = IMM(); ea = (uint16_t)((t | t2 << 8) + (i)); \
-        if ((always) || t + (i) > 255) DUMMY(t2 << 8 | (ea & 255)); } while (0)
+        if (always) DUMMY(t2 << 8 | (ea & 255)); \
+        else if (t + (i) > 255) (void)RD(t2 << 8 | (ea & 255)); } while (0)       // (its byte stays on the bus, for a TIA read)
 #define INDX() do { t = IMM(); DUMMY(t); t = (uint8_t)(t + x); ea = RDZ(t); ea |= (uint16_t)(RDZ(t + 1) << 8); } while (0)
 #define INDY(always) do { t = IMM(); t2 = RDZ(t); t = RDZ(t + 1); ea = (uint16_t)((t2 | t << 8) + y); \
-        if ((always) || t2 + y > 255) DUMMY(t << 8 | (ea & 255)); \
+        if (always) DUMMY(t << 8 | (ea & 255)); \
+        else if (t2 + y > 255) (void)RD(t << 8 | (ea & 255)); \
         t2 = t; } while (0)
 
 static HOT void adc_dec(uint8_t *a, uint8_t *pp, uint32_t *pnz, uint8_t v) {
@@ -304,8 +313,7 @@ static HOT void sbc_dec(uint8_t *a, uint8_t *pp, uint32_t *pnz, uint8_t v) {
 // the stores whose value is ANDed with the address's high byte + 1
 #define SH(v) do { const uint8_t h_ = (uint8_t)((v) & (t2 + 1)); if ((ea >> 8) != t2) ea = (uint16_t)(h_ << 8 | (ea & 255)); WR(ea, h_); } while (0)
 
-// The 6507, twice: for most carts, and for those that watch every address.
-// Its registers, the cycle count and the last byte on the bus are the
+// The 6507. Its registers, the cycle count and the last byte on the bus are the
 // function's own variables. The TIA, the RIOT and the carts' switches find
 // the last two in a26_cyc and a26_bus.
 #define OUT() (a26_cyc = cyc, a26_bus = bus)
@@ -314,19 +322,21 @@ static HOT void sbc_dec(uint8_t *a, uint8_t *pp, uint32_t *pnz, uint8_t v) {
 // ROM and RAM by the map, the rest elsewhere: the cycle and the byte go in
 // and come back in registers, which keeps each of the many places small
 static HOT __attribute__((noinline)) uint64_t rd_slow(uint32_t ad, uint32_t cyc, uint32_t bus) {
-    if (a26_latch_page && (ad & 0x1f00) == 0x1000) {
+    if (UNLIKELY(a26_latch_page != NULL) && (ad & 0x1f00) == 0x1000) {
         a26_latch = (uint8_t)ad;
         return (uint64_t)cyc << 32 | a26_latch_page[ad & 255];
     }
     a26_cyc = cyc;
     a26_bus = (uint8_t)bus;
-    const uint32_t v = rd_other((uint16_t)ad);
+    const uint32_t v = UNLIKELY(a26_hooks) ? rd_hooked((uint16_t)ad) : rd_other((uint16_t)ad);
     return (uint64_t)a26_cyc << 32 | v;
 }
 static HOT __attribute__((noinline)) uint32_t wr_slow(uint32_t ad, uint32_t v, uint32_t cyc) {
     a26_cyc = cyc;
     a26_bus = (uint8_t)v;
-    wr_other((uint16_t)ad, (uint8_t)v);
+    if (UNLIKELY(a26_hooks)) wr_hooked((uint16_t)ad, (uint8_t)v);
+    else if (LIKELY(!(ad & 0x1080))) a26_tia_write(ad & 0x3f, (uint8_t)v);
+    else wr_other((uint16_t)ad, (uint8_t)v);
     return a26_cyc;
 }
 #define SLOW(ad) do { const uint64_t sl_ = rd_slow(ad, cyc, bus); bus = (uint8_t)sl_; cyc = (uint32_t)(sl_ >> 32); } while (0)
@@ -347,7 +357,7 @@ static HOT __attribute__((noinline)) uint32_t wr_slow(uint32_t ad, uint32_t v, u
 #define RDZ(ad) ({ \
     const uint8_t zd_ = (uint8_t)(ad); \
     cyc++; \
-    if (LIKELY(zd_ & 0x80)) bus = a26_ram[zd_ & 127]; \
+    if (LIKELY(zd_ & ram_mask)) bus = a26_ram[zd_ & 127]; \
     else SLOW(zd_); \
     bus; })
 #define WR(ad, va) do { \
@@ -357,52 +367,12 @@ static HOT __attribute__((noinline)) uint32_t wr_slow(uint32_t ad, uint32_t v, u
     if ((wd_ & ram_mask) == 0x80) a26_ram[wd_ & 127] = bus; \
     else cyc = wr_slow(wd_, bus, cyc); \
 } while (0)
-#define CPU_RUN cpu_run_plain
-#define CPU_OPT HOT
 #include "a26core.inc"
-#undef CPU_RUN
-#undef CPU_OPT
-#undef RD
-#undef DUMMY
-#undef RDZ
-#undef WR
-
-static HOT __attribute__((noinline)) uint8_t rd_watched(uint16_t a) {
-    a26_cyc++;
-    const uint8_t *const pg = a26_map[(a >> 7) & 63];
-    a26_bus = pg ? pg[a & 127] : rd_other(a);
-    if (a26_snoop) a26_snoop(a & 0x1fff, a26_bus);         // (a cart may have just stopped watching)
-    return a26_bus;
-}
-static HOT __attribute__((noinline)) void wr_watched(uint16_t a, uint8_t v) {
-    a26_cyc++;
-    a26_bus = v;
-    wr_other(a, v);
-    if (a26_snoop) a26_snoop(a & 0x1fff, v);
-}
-#undef OUT
-#undef BACK
-#define OUT() (a26_cyc = cyc)
-#define BACK() (cyc = a26_cyc)
-#define RD(ad) ({ OUT(); bus = rd_watched((uint16_t)(ad)); BACK(); bus; })
-#define RDZ(ad) RD((uint8_t)(ad))
-#define DUMMY(ad) (void)RD(ad)
-#define WR(ad, va) do { bus = (uint8_t)(va); OUT(); wr_watched((uint16_t)(ad), bus); BACK(); } while (0)
-#define CPU_RUN cpu_run_watched
-#if defined(__GNUC__) && !defined(__clang__)
-#define CPU_OPT HOT __attribute__((optimize("Os")))         // (few carts need it: small)
-#else
-#define CPU_OPT HOT
-#endif
-#include "a26core.inc"
-
 void a26_cpu_run(void) {
     reads.frames++;
     while (!a26_frame_done) {
         a26_until = a26_cyc + 76 * 64;                      // (a loop that never touches the TIA: its lines go by all the same)
-        a26_watching = a26_snoop != NULL;
-        if (a26_watching) cpu_run_watched();
-        else cpu_run_plain();
+        cpu_run();
         if (!a26_frame_done) a26_tia_line();
     }
 }

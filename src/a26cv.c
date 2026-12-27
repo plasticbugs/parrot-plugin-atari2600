@@ -4,7 +4,6 @@
 // a26cv.c -- see a26cv.h.
 #include "a26cv.h"
 
-#include <math.h>
 #include <string.h>
 
 #include "a26snd.h"
@@ -24,31 +23,11 @@ static arc_heal_t heal;
 static bool quiet;
 
 // ---- colours ----------------------------------------------------------------------------
-// The 2600's 128 colours as MAME's tia.cpp makes them, from the hues' angles
-// on a TV (MAME, BSD-3-Clause, Stefan Jokisch and others).
 uint32_t a26cv_rgb(unsigned c, bool pal) {
-    static const float ntsc[16][2] = {{0, 0}, {0.192f, -0.127f}, {0.241f, -0.048f}, {0.240f, 0.040f}, {0.191f, 0.121f}, {0.103f, 0.175f}, {-0.008f, 0.196f}, {-0.116f, 0.174f},
-                                      {-0.199f, 0.118f}, {-0.243f, 0.037f}, {-0.237f, -0.052f}, {-0.180f, -0.129f}, {-0.087f, -0.181f}, {0.021f, -0.196f}, {0.130f, -0.169f}, {0.210f, -0.107f}};
-    static const float pals[16][2] = {{0, 0}, {0, 0}, {-0.222f, 0.032f}, {-0.199f, -0.027f}, {-0.173f, 0.117f}, {-0.156f, -0.197f}, {-0.094f, 0.200f}, {-0.071f, -0.229f},
-                                      {0.070f, 0.222f}, {0.069f, -0.204f}, {0.177f, 0.134f}, {0.163f, -0.130f}, {0.219f, 0.053f}, {0.259f, -0.042f}, {0, 0}, {0, 0}};
-    const float y = (float)(c & 7) / 7.0f, *const h = (pal ? pals : ntsc)[c >> 3 & 15];
-    float v[3];
-    if (pal) {
-        v[0] = y + 1.403f * h[1];
-        v[1] = y - 0.344f * h[0] - 0.714f * h[1];
-        v[2] = y + 1.770f * h[0];
-    } else {
-        v[0] = y + 0.956f * h[0] + 0.621f * h[1];
-        v[1] = y - 0.272f * h[0] - 0.647f * h[1];
-        v[2] = y - 1.106f * h[0] + 1.703f * h[1];
-    }
-    uint32_t rgb = 0;
-    for (int k = 0; k < 3; k++) {
-        float x = v[k] < 0 ? 0 : powf(v[k], pal ? 1.2f : 0.9f);
-        if (x > 1) x = 1;
-        rgb = rgb << 8 | (uint32_t)(255 * x + 0.5f);
-    }
-    return rgb;
+    static const uint32_t rgb[256] = {
+#include "a26pal.inc"
+    };
+    return rgb[(c & 127) | (pal ? 128 : 0)];
 }
 
 // Each colour goes to the nearest of the TMS9918's 15. But there are few of
@@ -56,7 +35,8 @@ uint32_t a26cv_rgb(unsigned c, bool pal) {
 // was clearly brighter than its background no brighter. So each background
 // has a map of its own, in which a colour clearly unlike the background's
 // is another one too, and one clearly brighter (or darker) stays so.
-static uint8_t map[128][128];
+static uint8_t map[128][64];            // (two to a byte)
+#define MAP(m, c) ((m)[(c) >> 1] >> (((c) & 1) << 2) & 15)
 
 static int bright(uint32_t c) { return (int)((c >> 16) * 77 + (c >> 8 & 255) * 151 + (c & 255) * 28) >> 8; }
 static int far2(uint32_t a, uint32_t b) {
@@ -76,8 +56,8 @@ static uint8_t other(uint32_t rgb, int ref, int by, bool up) {
 }
 
 static void colours(bool pal) {
-    static uint8_t near[128];
-    static uint32_t rgb[128];
+    uint8_t near[128];
+    uint32_t rgb[128];
     for (unsigned c = 0; c < 128; c++) {
         rgb[c] = a26cv_rgb(c, pal);
         near[c] = (c & 7) == 0 ? 1 : arc_nearest(rgb[c], 0);
@@ -93,10 +73,11 @@ static void colours(bool pal) {
             } else if (t == near[b] && far2(rgb[b], rgb[c]) > 10 * 40 * 40) {
                 o = other(rgb[c], near[b], 1, up);
             }
-            map[b][c] = o ? o : t;
+            const uint8_t v = o ? o : t;
+            map[b][c >> 1] = c & 1 ? (uint8_t)(map[b][c >> 1] | v << 4) : v;
         }
 }
-uint8_t a26cv_colour(unsigned c, unsigned bk) { return map[bk & 127][c & 127]; }
+uint8_t a26cv_colour(unsigned c, unsigned bk) { return MAP(map[bk & 127], c & 127); }
 
 // ---- sprites that flicker ---------------------------------------------------------------
 // The 2600 has two players, so games show more by drawing them in turns,
@@ -333,11 +314,11 @@ HOT void a26cv_picture(void) {
             memcpy(o, &a, 4);
             o[4] = p[4];
             uint8_t c[8];
-            c[0] = c[1] = m[p[0]];
-            c[2] = m[p[1]];
-            c[3] = c[4] = m[p[2]];
-            c[5] = m[p[3]];
-            c[6] = c[7] = m[p[4]];
+            c[0] = c[1] = MAP(m, p[0]);
+            c[2] = MAP(m, p[1]);
+            c[3] = c[4] = MAP(m, p[2]);
+            c[5] = MAP(m, p[3]);
+            c[6] = c[7] = MAP(m, p[4]);
             arc_screen_span(&a26cv_screen, base + (unsigned)cx * 8, c);
             changed = true;
         }

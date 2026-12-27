@@ -194,6 +194,10 @@ static void snoop_ar(uint16_t a, uint8_t v);
 static void ar_pages(void) {
     // (with writing off a read of $F0xx is only remembered: a26cpu.c does that at once)
     a26_latch_page = a26_snoop || ar.write_on ? NULL : seg[0];
+    // (watched, everything goes the slow way, the console's RAM too)
+    a26_hooks = a26_snoop != NULL;
+    a26_ram_mask = a26_snoop ? 0 : 0x1280;
+    for (int k = 0; k < 32; k++) a26_map[k] = !a26_snoop && (k & 5) == 1 ? a26_ram : NULL;
     if (a26_snoop) {
         hide(0, 31);
     } else {
@@ -285,7 +289,6 @@ static HOT uint8_t ar_access(uint16_t a, uint8_t bus) {
         }
         ar_watch(false);
     }
-    if (a26_snoop && !a26_watching) a26_snoop((uint16_t)(0x1000 | a), v);    // (the rest of the instruction that began it)
     return v;
 }
 // ---- Pitfall II's DPC -------------------------------------------------------------------
@@ -600,8 +603,12 @@ void a26_power(void) {
     }
     a26_tia_reset();
     a26_cpu_reset();
+    a26_hooks = a26_stack || a26_snoop || a26_low_write;
+    a26_ram_mask = a26_stack ? 0x1380 : a26_snoop ? 0x1a80 : 0x1280;
     if (a26_stack)
         for (int k = 3; k < 32; k += 8) a26_map[k] = NULL;
+    if (a26_snoop)                                          // (UA, 0840, SB: $0800 on is the cart's to see)
+        for (int k = 16; k < 32; k++) a26_map[k] = NULL;
 }
 
 const char *a26_load(const uint8_t *data, uint32_t size, uint8_t *work) {
