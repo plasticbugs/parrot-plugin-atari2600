@@ -269,7 +269,7 @@ HOT static const uint8_t *line_of(int y, uint8_t *to) {
 // always its own. Where they start comes from VBLANK, which a game turns off
 // for the same lines in every frame, whatever is on them, moved if what's
 // drawn wouldn't fit.
-// Something drawn outside them later (and still there three looks on, so no
+// Something drawn outside them later (and seen three times, so it's no
 // frame gone wrong) moves them, once, as far as they go with all that was
 // seen before still in. If it can't all be in 192 lines, the whole height
 // the game uses is shown from then on, and some pairs of lines become one, by
@@ -280,7 +280,7 @@ static const span_t nothing = {A26_LINES, 0};
 static span_t area;                     // VBLANK is off: the first and last line
 static span_t used, recent;             // more than one colour has been on them: ever, and in these 8 seconds
 static int age;                         // frames since the start
-static int off_top, off_bottom;         // looks in a row that found something outside
+static int off_top, off_bottom;         // looks that found something outside, in these 8 seconds
 static bool shrunk;                     // it has gone back to 192 lines once
 static int small;                       // times in a row 192 lines would have done
 static int look_lines;
@@ -345,7 +345,8 @@ static COLD void window_whole(span_t s) {
 static COLD void window_look(void) {
     const int n = a26_lines < TOP + KEPT ? a26_lines : TOP + KEPT;
     span_t busy = nothing, off = nothing;
-    for (int y = 3; y < a26_lines - 3 && y < A26_LINES; y++) {  // (what's left at a frame's very end isn't part of the picture)
+    int before_last = 0;
+    for (int y = 3; y < a26_lines && y < A26_LINES; y++) {
         if (a26_blank[y]) continue;
         if (y < off.a) off.a = y;
         off.b = y + 1;
@@ -357,7 +358,10 @@ static COLD void window_look(void) {
         if (!d) continue;
         if (y < busy.a) busy.a = y;
         busy.b = y + 1;
+        if (y < a26_lines - 3) before_last = y + 1;
     }
+    // (a line on its own at the frame's very end is no part of the picture)
+    if (busy.b > a26_lines - 3 && before_last && before_last < a26_lines - 12) busy.b = before_last;
     const bool steady = a26_lines - look_lines < 3 && look_lines - a26_lines < 3;
     look_lines = a26_lines;
     if (off.b <= off.a || !steady) return;
@@ -373,9 +377,9 @@ static COLD void window_look(void) {
         return;
     }
     if (busy.b <= busy.a) return;
-    off_top = busy.a < win0 ? off_top + 1 : 0;
-    off_bottom = busy.b > win0 + winn ? off_bottom + 1 : 0;
-    span_t in = busy;                                       // (what's outside counts when it has lasted)
+    off_top += busy.a < win0;
+    off_bottom += busy.b > win0 + winn;
+    span_t in = busy;                                       // (what's outside counts when it has been seen 3 times)
     if (off_top < 3 && in.a < win0) in.a = win0;
     if (off_bottom < 3 && in.b > win0 + winn) in.b = win0 + winn;
     join(&used, in);
@@ -401,6 +405,7 @@ static COLD void window_look(void) {
             window_set(within((area.a + area.b - ARC_H) / 2, used.b - ARC_H, used.a), ARC_H);
         }
         recent = nothing;
+        off_top = off_bottom = 0;
     }
 }
 void a26cv_window(int *first, int *n) { *first = win0, *n = winn; }
