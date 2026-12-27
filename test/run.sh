@@ -285,13 +285,14 @@ if wanted a2600-game; then                                  # a small program of
         PC_SCRIPT="2500:joy=left+fire 2800:joy= 3000:pad=right+south 3300:pad= 3500:mouse=40,20,1,0 3700:key=5 3800:key= 4000:key=8 4100:key= 4500:key=3 5800:key= 6000:snap=browser 7000:joy=fire 7200:joy=" \
         run a2600-game "$kit/src" $lib2600 'usb: the port is a host' 'note "2600 [0-9]*/s' 'psg 80' 'back to the menu'
 fi
-if wanted a2600-list; then                                  # the browser, from no pictures: three games, one in a folder, one spoiled
+if wanted a2600-list; then                                  # the browser, from no pictures: three games, one in a zip in a folder, one spoiled
     python3 "$kit/test/a26/mkrom.py" "$out/test.a26"
     python3 "$kit/test/a26/mkrom.py" "$out/pal.a26" pal
     python3 -c 'import sys; sys.stdout.buffer.write(bytes([0x4C, 0, 0xF0]) + bytes(4089) + bytes([0, 0xF0, 0, 0xF0]))' > "$out/blank.bin"    # it does nothing for ever
-    card "MS-DOS FAT16:MBRSPUD:fat16" "$out/test.a26=/Atari 2600/Test one.a26" "$out/pal.a26=/Atari 2600/More/Test two.BIN" "$out/blank.bin=/Atari 2600/Blank.bin"
+    rm -f "$out/pal.zip" && (cd "$out" && python3 -m zipfile -c pal.zip pal.a26)
+    card "MS-DOS FAT16:MBRSPUD:fat16" "$out/test.a26=/Atari 2600/Test one.a26" "$out/pal.zip=/Atari 2600/More/Test two.ZIP" "$out/blank.bin=/Atari 2600/Blank.bin"
     # shellcheck disable=SC2086
-    PC_CARD=$out/card-fat16.cdr PC_END=16000 \
+    PC_CARD=$out/card-fat16.cdr PC_END=80000 \
         PC_SCRIPT="1500:snap=list 2000:joy=down 2050:joy= 3000:key=2 3100:key= 9000:key=1 9100:key= 10000:snap=big 10100:key=1 10200:key=" \
         run a2600-list "$kit/src" $lib2600 'usb: the port is a host' "cvf_on_exit's function" 'back to the menu'
     card_fsck fat16 "MS-DOS FAT16"

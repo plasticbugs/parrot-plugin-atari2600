@@ -32,6 +32,7 @@
 #include "a26cv.h"
 #include "a26main.h"
 #include "a26paddle.h"
+#include "a26zip.h"
 #include "arcade/arcrun.h"
 #include "cvdiag.h"
 #include "cvframes.h"
@@ -95,7 +96,11 @@ fs_t fs;
 uint8_t *big;
 
 static fs_file_t file;
-static uint32_t rom_at;                     // sectors read
+static uint32_t rom_at;                     // the sector of the file that's next
+static uint32_t rom_size, rom_end;          // the game's bytes, and where they end in the file
+static uint8_t *to;
+static bool zipped;                         // it's in a .zip, not unpacked yet
+static zip_t zip;
 static uint32_t playing;                    // the CRC of the game that's running
 
 // the file system's sectors: the console gets its lists meanwhile
@@ -112,28 +117,48 @@ static bool card_write(uint32_t lba, const uint8_t *from) {
 const char *rom_open(const fs_file_t *f) {
     file = *f;
     rom_at = 0;
-    if (file.size > A26_ROM_MAX) return "THE GAME IS TOO BIG";
-    if (file.size < 1024) return "THAT ISN'T A 2600 GAME";
-    if (file.size > ROM_RAM && !big) return "TOO BIG WITHOUT THE CART'S PSRAM";
+    if (file.size < 98) return "THAT ISN'T A 2600 GAME";
     if (fs_open(&fs, &file) != FS_OK) return "THE FILE WON'T OPEN";
-    rom = file.size > ROM_RAM ? big + BIG_ROM : rom_ram;
+    rom_size = rom_end = (uint32_t)file.size;
+    zipped = false;
+    const uint32_t lba = fs_lba(&fs, 0);
+    if (!lba || !card_read(lba, sector)) return "THE CARD DIDN'T READ";
+    if (!memcmp(sector, "PK\3\4", 4)) {                     // a .zip, whatever its name
+        if (!big) return "A ZIP NEEDS THE CART'S PSRAM";
+        const int r = file.size > ZIP_MAX ? 0 : zip_find(&fs, sector, (uint32_t)file.size, &zip);
+        if (r <= 0) return r ? "THE CARD DIDN'T READ" : "NO 2600 GAME IN THE ZIP";
+        zipped = true;
+        rom_size = zip.size;
+        rom_at = zip.at / 512;
+        rom_end = zip.at + zip.packed;
+    }
+    if (rom_size > A26_ROM_MAX) return "THE GAME IS TOO BIG";
+    if (rom_size < 1024) return "THAT ISN'T A 2600 GAME";
+    if (rom_size > ROM_RAM && !big) return "TOO BIG WITHOUT THE CART'S PSRAM";
+    rom = rom_size > ROM_RAM ? big + BIG_ROM : rom_ram;
+    to = zipped ? big + BIG_ZIP : rom;
     return NULL;
 }
 int rom_more(int sectors) {
-    const uint32_t size = (uint32_t)file.size;
-    for (; sectors-- && rom_at * 512 < size; rom_at++) {
-        const uint32_t lba = fs_lba(&fs, rom_at), left = size - rom_at * 512;
+    for (; sectors-- && rom_at * 512 < rom_end; rom_at++) {
+        const uint32_t lba = fs_lba(&fs, rom_at), left = rom_end - rom_at * 512;
         if (!lba || !card_read(lba, sector)) return -1;
-        memcpy(rom + 512 * rom_at, sector, left < 512 ? left : 512);
+        memcpy(to + 512 * rom_at, sector, left < 512 ? left : 512);
     }
-    return rom_at * 512 < size;
+    if (rom_at * 512 < rom_end) return 1;
+    if (zipped) {
+        // (work: the cart's RAM, free till the game starts)
+        if (!zip_unpack(&zip, to + zip.at, rom, work) || a26_crc32(rom, rom_size) != zip.crc) return -1;
+        zipped = false;
+    }
+    return 0;
 }
 static bool store_is_open;
 static bool pal60;                          // PAL colours at 60 Hz, by the file's name: it starts with set 3, and
                                             // what's kept in its flags is the set XOR 3 (0 is where a game starts)
 const char *rom_start(uint32_t *crc) {
-    *crc = a26_crc32(rom, (uint32_t)file.size);
-    const char *const err = a26_load(rom, (uint32_t)file.size, work);
+    *crc = a26_crc32(rom, rom_size);
+    const char *const err = a26_load(rom, rom_size, work);
     if (!err) {
         const unsigned f = store_is_open ? st_flags(*crc) : 0;
         pal60 = false;

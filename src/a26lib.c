@@ -3,6 +3,7 @@
 //
 // a26lib.c -- see a26lib.h.
 #include "a26lib.h"
+#include "a26zip.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -125,6 +126,12 @@ static bool crc_of(fs_t *fs, lib_game_t *g, uint8_t *sector) {
     fs_file_t f;
     lib_file(g, &f);
     if (fs_open(fs, &f) != FS_OK) return false;
+    if (g->zip) {                                           // (0: no game in it)
+        zip_t z;
+        const int r = zip_find(fs, sector, g->size, &z);
+        g->crc = r > 0 ? z.crc : 0;
+        return r >= 0;
+    }
     uint32_t c = 0;
     for (uint32_t k = 0; k * 512 < g->size; k++) {
         const uint32_t lba = fs_lba(fs, k);
@@ -170,7 +177,8 @@ int lib_load(fs_t *fs, uint8_t *room, uint8_t *sector, void (*tell)(int, int)) {
             if (!d && !strcmp(e.name, "TITLES.DAT")) words = e;
             int stem = ends(full, ".bin");
             if (!stem) stem = ends(full, ".a26");
-            if (!stem || e.size < 1024 || e.size > A26_ROM_MAX) continue;
+            const bool zip = !stem && (stem = ends(full, ".zip"));
+            if (!stem || e.size < (zip ? 98 : 1024) || e.size > (zip ? ZIP_MAX : A26_ROM_MAX)) continue;
             if (n == LIB_MAX) {
                 lib_more = true;
                 break;
@@ -183,6 +191,7 @@ int lib_load(fs_t *fs, uint8_t *room, uint8_t *sector, void (*tell)(int, int)) {
             g->clus = e.first_clus;
             g->size = (uint32_t)e.size;
             g->contig = e.contig;
+            g->zip = zip;
         }
     }
     titles_load(fs, &words, sector);
@@ -220,6 +229,7 @@ int lib_load(fs_t *fs, uint8_t *room, uint8_t *sector, void (*tell)(int, int)) {
     for (int i = 0; i < m; i++) {
         lib_game_t *const g = &L->game[L->by_crc[i]];
         poll(i);
+        if (g->zip && !g->crc) continue;
         if (u && L->game[L->order[u - 1]].crc == g->crc) continue;
         g->text = title_of(g->crc);
         L->order[u++] = L->by_crc[i];

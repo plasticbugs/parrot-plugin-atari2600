@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026 Parrot Cart contributors
 //
-// a26lib.h -- the games on the card: every .a26 and .bin in /Atari 2600 and
+// a26lib.h -- the games on the card: every .a26, .bin and .zip in /Atari 2600 and
 // its folders, by title. A game is its CRC-32: the second copy of the same
 // bytes isn't listed. It all lives in the PSRAM.
 #pragma once
@@ -11,12 +11,14 @@
 #include "a26store.h"
 
 #define LIB_MAX  (ST_GAMES - 32)        // games
+#define ZIP_MAX  0x100000               // a .zip's size
 #define LIB_ROOM 0x90000                // bytes of PSRAM
 
 typedef struct {
     char file[FS_NAME];                 // its name without the folder (cut to 63)
     uint32_t clus, size, crc;
     uint32_t text;                      // its entry in TITLES.DAT, 0 none
+    uint8_t zip;                        // it's in a .zip: size is the zip's
     uint8_t contig, tagged, stem;       // tagged: another game has this title too, stem: the name's length without .bin
 } lib_game_t;
 

@@ -19,6 +19,17 @@ ${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sani
     -I"$kit/src" "$kit/test/a26/paddle.c" "$kit/src/a26paddle.c" -o "$out/paddle"
 [ "$1" = build ] || "$out/paddle"
 
+# the small snprintf (fmt.c)
+${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -Wno-format-truncation -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$kit/src" "$kit/test/a26/fmt.c" -o "$out/fmt"
+[ "$1" = build ] || "$out/fmt"
+
+# games in zips (zip.c)
+python3 "$kit/test/a26/mkzip.py" "$out/test.a26" "$out/zips"
+${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$kit/src" -I"$kit/lib" -I"$sdk/sdk" -I"$sdk/midihello" -I"$sdk" "$kit/test/a26/zip.c" "$kit/src/a26zip.c" -o "$out/zip"
+[ "$1" = build ] || "$out/zip" "$out/zips"
+
 # the browser's page moves (page.c)
 ${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$kit/src" "$kit/test/a26/page.c" -o "$out/page"

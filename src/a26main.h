@@ -16,6 +16,7 @@
 #define BIG_LIB    0x110000
 #define BIG_FRAME  0x1a0000
 #define BIG_CANVAS 0x1b0000
+#define BIG_ZIP    0x200000                 // a .zip's game, packed
 extern uint8_t *big;                        // NULL: no PSRAM, so no browser
 
 // main.c
