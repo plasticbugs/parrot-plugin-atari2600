@@ -4,9 +4,11 @@ Plays Atari 2600 games on the ColecoVision. Start the plugin to pick a game from
 
 ## Picking a game
 
-Put your games in `/Atari 2600`, in folders if you like. They come up as one list. The cart makes the pictures itself: rest on a game and it plays without sound until there's a good one. When you leave the list alone it does the others.
+Put your games in `/Atari 2600`, in folders if you like. They come up as one list. Rest on a game for half a second and it plays in its picture's place, without sound, until you move on.
 
-- Stick: move. Fire: play.
+The cart makes the pictures itself. The first time you rest on a game it keeps a good one. When you leave the list alone it makes the others too, one every 25 seconds, while the game you see stands still for a moment. After three minutes it makes five at a time.
+
+- Stick: move. In the list, left and right turn a page. Fire: play.
 - Keypad 1: the view. A list with a picture, one big picture, or six small ones.
 - Keypad 2: make the game a favorite. 3: show all games, favorites, or the ones you've played.
 - Keypad 4 or #: the next letter. \*: the letter before.
@@ -19,7 +21,7 @@ Put your games in `/Atari 2600`, in folders if you like. They come up as one lis
 - Stick and either fire button: the 2600 joystick.
 - Keypad 1 or #: Reset, which starts a game. 2 or \*: Select.
 - Keypad 0, or a pad's Capture button: use what's on the screen as the game's picture in the list.
-- Keypad 3: the colors. Auto is best for most games. If something is still hard to see, the other two shift every color a little. The cart remembers it for each game.
+- Keypad 3: the colors. Auto is best for most games. If something is still hard to see, the next two shift every color a little and make the lighter grays white. The fourth is for a PAL or NTSC game whose colors look wrong: it uses the other kind's. The cart remembers it for each game.
 - Keypad 3 held for a second, or a pad's Home button: back to the list of games.
 - Keypad 4: color or black and white. 5 and 6: the left and right difficulty switches. Both start at B.
 - Keypad 7: what's plugged in. It goes through auto, joystick, paddles, keypads and driving. Auto picks by what the game reads.
@@ -35,19 +37,19 @@ The picture keeps the shape it has on a TV, with a thin black border at each sid
 
 ## What it needs
 
-- Games as `.a26` or `.bin` files of up to 256 KB, anywhere on the card. The list shows the ones in `/Atari 2600`.
+- Games as `.a26` or `.bin` files of up to 256 KB, anywhere on the card. The list shows the ones in `/Atari 2600`, and `.zip` files there with one game in each, up to 1 MB.
 - The list keeps its pictures and favorites in `/Atari 2600/.browser`. Each file of 32 pictures takes 377 KB. If you delete the folder, the cart makes the pictures again.
-- For full names, years and makers in the list, put `TITLES.DAT` in `/Atari 2600`. Without it the list shows the files' names.
+- For full names, years and makers in the list, put `TITLES.DAT` in `/Atari 2600`. It's on this plugin's release page, next to the plugin: <https://github.com/plasticbugs/parrot-plugin-atari2600/releases>. Without it the list shows the files' names.
 - For game pads and a mouse, a powered USB hub between them and the cart.
 
 ## How it differs from a real 2600
 
 - The picture comes up to 30 times a second. The game itself runs at full speed.
-- The 2600's 128 colors become the ColecoVision's 15, two in each row of 8 pixels. Very dark colors can come out black.
+- The 2600's 128 colors become the ColecoVision's 15, two in each row of 8 pixels. When two big areas would get the same one, the plugin gives one of them another color. Very dark colors can come out black.
 - Many games draw their sprites in turns, so they flicker. At 30 pictures a second some would never show, so the plugin holds them still.
 - PAL games run at their own 50 frames a second, in PAL colors. Games with more than 192 lines lose plain lines at the edges first, then pairs of lines that look alike are joined.
 - The two voices play as the console's three tones and noise. Sampled speech doesn't play.
-- Games that need the ARM chip in a modern cart (DPC+, CDF and others) don't run. The plugin says so.
+- Games that need the ARM chip in a modern cart (DPC+, CDF and others) don't run. The list says "Can't run".
 
 When you go back to the menu, its bottom line shows how the game ran, for example `2600 30/s 0L 10.1ms 100%`: pictures a second, lists the console had to run twice, the time a frame took, and the game's speed.
 
