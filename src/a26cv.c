@@ -345,7 +345,7 @@ static COLD void window_whole(span_t s) {
 static COLD void window_look(void) {
     const int n = a26_lines < TOP + KEPT ? a26_lines : TOP + KEPT;
     span_t busy = nothing, off = nothing;
-    for (int y = 3; y < a26_lines && y < A26_LINES; y++) {
+    for (int y = 3; y < a26_lines - 3 && y < A26_LINES; y++) {  // (what's left at a frame's very end isn't part of the picture)
         if (a26_blank[y]) continue;
         if (y < off.a) off.a = y;
         off.b = y + 1;
