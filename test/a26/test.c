@@ -284,6 +284,42 @@ static void program(const char *path, bool pal) {
     CHECK(found, "no 872 Hz tone");
 }
 
+// HMOVE as the line ends (its write on cycle 73): the counts run in the next
+// line's blank but the blank isn't longer, so 0 is 8 pixels to the left and
+// no line gets the black at its left
+static void late_hmove(void) {
+    static uint8_t p[A26_W * A26_ROWS];
+    for (int hm = 0; hm < 16; hm += 7) {
+        const uint8_t a[] = {
+            0x78, 0xd8, 0xa2, 0xff, 0x9a, 0xa9, 0x0e, 0x85, 0x06, 0xa9, 0x80, 0x85, 0x1b,
+            0xa9, 2, 0x85, 0, 0x85, 2, 0x85, 2, 0x85, 2, 0xa9, 0, 0x85, 0, 0x85, 1, 0x85, 0x20, 0x85, 0x09, 0x85, 2};
+        const uint8_t b[] = {0x85, 0x10, 0xa2, 60, 0x85, 2, 0xca, 0xd0, 0xfb, 0xa9, (uint8_t)(hm << 4), 0x85, 0x20, 0xa9, 0x44, 0x85, 0x09, 0xa2, 6};
+        const uint8_t c[] = {0x85, 0x2a, 0xca, 0xf0, 3, 0x4c, 0, 0xf1, 0xa9, 0, 0x85, 0x20, 0xa2, 180, 0x85, 2, 0xca, 0xd0, 0xfb, 0x4c, 13, 0xf0};
+        memset(rom, 0xea, 4096);
+        memcpy(rom, a, sizeof a);
+        memcpy(rom + sizeof a + 26, b, sizeof b);
+        const int at = sizeof a + 26 + sizeof b;
+        rom[at] = 0x4c, rom[at + 1] = 0, rom[at + 2] = 0xf1;
+        rom[0x100] = 0x85, rom[0x101] = 2, rom[0x102] = 0x24, rom[0x103] = 0x80;       // WSYNC, 3 cycles, then NOPs to cycle 71
+        memcpy(rom + 0x104 + 34, c, sizeof c);
+        rom[0xffc] = 0, rom[0xffd] = 0xf0;
+        a26_load(rom, 4096, work);
+        a26_out = p;
+        run(10);
+        int moves = 0, was = -1;
+        for (int y = 0; y < A26_ROWS; y++) {
+            const uint8_t *const r = p + y * A26_W;
+            if ((r[159] & 0x7f) != 0x44 >> 1 && (r[80] & 0x7f) != 0x44 >> 1) continue;
+            int x = 0;
+            while (x < 160 && (r[x] & 0x7f) != 0x0e >> 1) x++;
+            CHECK((r[0] & 0x7f) == 0x44 >> 1 || !x, "HMOVE at the line's end: black at the left");
+            moves += was >= 0 && x != was && (was - x + 160) % 160 == 8 + (hm < 8 ? hm : hm - 16);
+            was = x;
+        }
+        CHECK(moves >= 4 && moves <= 6, "HMOVE at the line's end with %d: %d moves", hm, moves);
+    }
+}
+
 int main(int argc, char **argv) {
     a26_out = px;
     instructions();
@@ -294,6 +330,7 @@ int main(int argc, char **argv) {
         other_colours(argv[1], false);
         other_colours(argv[2], true);
     }
+    late_hmove();
     printf(bad ? "%d FAILED\n" : "the 2600: all right\n", bad);
     return bad != 0;
 }

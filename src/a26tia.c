@@ -564,7 +564,7 @@ static void hmove(uint32_t t) {
     catch_up(t);
     const uint32_t h = t - line_t;
     move_t = t + ((4 - (h & 3)) & 3);
-    if (h <= 67) vis_t = line_t + 76;
+    if (h && h <= 67) vis_t = line_t + 76;                  // (just as the line starts is too soon for the longer blank)
     for (int k = 0; k < OBJS; k++) o[k].moving = true;
 }
 
