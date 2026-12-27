@@ -88,6 +88,12 @@ uint8_t a26cv_colour(unsigned c, unsigned bk) { return MAP(map[bk & 127], c & 12
 // last sprite's colour. A pixel that comes back at a steady beat of 2, 3
 // or 4 frames, with gaps between, is shown in the gaps too. A sprite that
 // only moves on leaves no such beat, so it leaves no trail.
+//
+// That isn't enough for a small thing that moves fast and is drawn in turns,
+// such as a shot in Asteroids: it's never in a place twice, and every frame
+// it's drawn in can be one that no picture is made from. So a sprite's pixel
+// of the frame just before is shown too, if there is nothing it could have
+// moved to: no pixel near it, in this frame, of a sprite drawn every frame.
 #define TOP  A26_TOP
 #define KEPT A26_ROWS
 static uint32_t hist[KEPT][A26_W / 4], last[KEPT][A26_W / 4];
@@ -109,7 +115,34 @@ static void held_init(void) {
     }
 }
 
+// Is a sprite that's drawn every frame near (a block of 8 x 8, and 8 pixels all
+// round it)? Its pixels were there in the last frame too, or are in a new
+// place. A sprite drawn in turns was there 2, 3 or 4 frames ago and not in
+// the last one. Worked out when it's asked for, once for a block and a frame.
+static uint32_t near_known[KEPT / 8], near_is[KEPT / 8];
+static __attribute__((noinline)) HOT bool sprite_near(int y, int x) {
+    const int by = y >> 3, bx = x >> 3;
+    const uint32_t bit = 1u << bx;
+    if (near_known[by] & bit) return near_is[by] & bit;
+    near_known[by] |= bit;
+    const int y0 = by ? by * 8 - 8 : 0, y1 = by * 8 + 16 < KEPT ? by * 8 + 16 : KEPT;
+    const int i0 = bx ? bx * 2 - 2 : 0, i1 = bx * 2 + 4 < A26_W / 4 ? bx * 2 + 4 : A26_W / 4;
+    for (int v = y0; v < y1; v++) {
+        if (!hist_any[v + TOP]) continue;
+        for (int i = i0; i < i1; i++) {
+            const uint32_t h = hist[v][i];
+            if (h & (h >> 1 | ~(h >> 2 | h >> 3 | h >> 4)) & 0x01010101u) {
+                near_is[by] |= bit;
+                return true;
+            }
+        }
+    }
+    near_is[by] &= ~bit;
+    return false;
+}
+
 HOT void a26cv_frame(void) {
+    memset(near_known, 0, sizeof near_known);
     const int n = a26_lines < TOP + KEPT ? a26_lines : TOP + KEPT;
     for (int y = TOP; y < n; y++) {
         if (!a26_line_obj[y] && !hist_any[y]) continue;
@@ -141,7 +174,7 @@ HOT static const uint8_t *line_of(int y, uint8_t *to) {
             const uint32_t l = last[y - TOP][i];
             for (int s = 0; s < 32; s += 8) {
                 const unsigned b = h >> s & 255;
-                if (held[b >> 3] >> (b & 7) & 1) w = (w & ~(255u << s)) | (l & 255u << s);
+                if ((held[b >> 3] >> (b & 7) & 1) || ((b & 3) == 2 && !sprite_near(y - TOP, i * 4 + s / 8))) w = (w & ~(255u << s)) | (l & 255u << s);
             }
         }
         out[i] = w & 0x7f7f7f7fu;
@@ -330,9 +363,12 @@ HOT void a26cv_picture(void) {
 
 bool a26cv_want_picture(void) {
     static uint8_t since;
+    static bool longer;
     if (since < 255) since++;
-    if (since < A26CV_EVERY || (arc_heal_busy(&heal, &a26cv_screen) && since < A26CV_SKIP)) return false;
+    // (flicker as it is: 2 frames and 3 in turns, so that what's drawn in turns has its turn)
+    if (since < A26CV_EVERY + (longer && !a26cv_steady) || (arc_heal_busy(&heal, &a26cv_screen) && since < A26CV_SKIP)) return false;
     since = 0;
+    longer = !longer;
     return true;
 }
 
