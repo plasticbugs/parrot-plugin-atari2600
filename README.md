@@ -1,18 +1,32 @@
 # Atari 2600
 
-Plays Atari 2600 games on the ColecoVision. Press A on an `.a26` or `.bin` file in the cart's menu and the game starts.
+Plays Atari 2600 games on the ColecoVision. Start the plugin to pick a game from a list with pictures, or press A on an `.a26` or `.bin` file in the cart's menu.
 
-## Controls
+## Picking a game
+
+Put your games in `/Atari 2600`, in folders if you like. They come up as one list. The cart makes the pictures itself: rest on a game and it plays without sound until there's a good one. When you leave the list alone it does the others.
+
+- Stick: move. Fire: play.
+- Keypad 1: the view. A list with a picture, one big picture, or six small ones.
+- Keypad 2: make the game a favorite. 3: show all games, favorites, or the ones you've played.
+- Keypad 4 or #: the next letter. \*: the letter before.
+- Keypad 0: make a new picture.
+- A USB pad: A or B plays, Y is the view, X a favorite, L and R change the letter, ZL and ZR turn a page, - picks which games show.
+- A USB keyboard: the arrows, Enter plays, Tab is the view, a letter goes to that letter.
+
+## Controls in a game
 
 - Stick and either fire button: the 2600 joystick.
 - Keypad 1 or #: Reset, which starts a game. 2 or \*: Select.
-- Keypad 3: the colors. Auto is best for most games. If something is still hard to see, the other two shift every color a little.
+- Keypad 0, or a pad's Capture button: use what's on the screen as the game's picture in the list.
+- Keypad 3: the colors. Auto is best for most games. If something is still hard to see, the other two shift every color a little. The cart remembers it for each game.
+- Keypad 3 held for a second, or a pad's Home button: back to the list of games.
 - Keypad 4: color or black and white. 5 and 6: the left and right difficulty switches. Both start at B.
 - Keypad 7: what's plugged in. It goes through auto, joystick, paddles, keypads and driving. Auto picks by what the game reads.
 - Keypad 8: turn the 2600 off and on. A 32 in 1 cart goes to its next game.
 - Keypad 9: hold flickering sprites still, or show them as they are.
 - Controller 2, or a second USB pad: player 2.
-- Paddles: the stick turns them. A mouse turns the first one.
+- Paddles: a USB mouse is the best way to turn one. Its left or right button is fire, and the wheel's button (or M on a keyboard) changes the speed. The stick and a pad's left stick turn it too. Player 2 has the second paddle. The third and fourth stay still.
 - Games for the 2600's keypads use the console's keypad. Then the left fire button is Reset, the right one is Select, and up on the stick goes back to a joystick.
 - A USB pad: the d-pad or left stick is the stick, any face button is fire, + is Reset and - is Select.
 - RESET, or both fire buttons and \* held for 2 seconds: back to the cart's menu.
@@ -21,7 +35,9 @@ The picture keeps the shape it has on a TV, with a thin black border at each sid
 
 ## What it needs
 
-- Games as `.a26` or `.bin` files of up to 256 KB, anywhere on the card. Its folder is `/Atari 2600`.
+- Games as `.a26` or `.bin` files of up to 256 KB, anywhere on the card. The list shows the ones in `/Atari 2600`.
+- The list keeps its pictures and favorites in `/Atari 2600/.browser`. Each file of 32 pictures takes 377 KB. If you delete the folder, the cart makes the pictures again.
+- For full names, years and makers in the list, put `TITLES.DAT` in `/Atari 2600`. Without it the list shows the files' names.
 - For game pads and a mouse, a powered USB hub between them and the cart.
 
 ## How it differs from a real 2600
@@ -39,6 +55,7 @@ When you go back to the menu, its bottom line shows how the game ran, for exampl
 
 - The TIA's drawing follows 6502.ts by Christian Speckner and contributors, MIT: <https://github.com/6502ts/6502.ts>
 - The carts follow MAME's, by Fabio Priuli and Cowering, and the colors MAME's TIA, by Wilbert Pol and Stefan Jokisch, BSD 3-Clause: <https://github.com/mamedev/mame>
+- `TITLES.DAT` comes from MAME's software list for the 2600, CC0 1.0: <https://github.com/mamedev/mame>
 - Parrot Cart plugin template, SDK and `lib/`, by the Parrot Cart contributors, MIT: <https://github.com/plasticbugs/parrot-plugin-template>
 - TinyUSB, by Ha Thach and contributors, MIT: <https://github.com/hathach/tinyusb>
 - OGX-Mini's Xbox pad drivers, by wiredOpposite, OpenStickCommunity, Jason Skuby and Ryan Wendland, MIT: <https://github.com/wiredopposite/OGX-Mini>
@@ -61,7 +78,8 @@ ninja -C build
 ```
 
 - docs/getting-started.md: installing the tools, and using the card
-- docs/testing.md: `test/run.sh a2600 a2600-game a2600-open a2600-core` tries it on a model of the console, with a small program of our own
+- docs/testing.md: `test/run.sh a2600 a2600-game a2600-list a2600-open a2600-core` tries it on a model of the console, with a small program of our own
 - docs/simulator.md: `sim/run.sh src` plays it in a window
 - docs/BENCH.md: how fast it is, and how to measure it
-- tools/stills/stills.sh: makes a picture of each of your own games, for a game browser to come
+- tools/titles.py: makes `TITLES.DAT` from MAME's software list
+- tools/stills/stills.sh: makes a picture of each of your own games on a computer

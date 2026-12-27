@@ -34,6 +34,7 @@ void a26cv_start(void);
 void a26cv_frame(void);
 bool a26cv_want_picture(void);
 void a26cv_picture(void);
+void a26cv_look(void);        // a26cv_picture()'s first part alone (which lines, NTSC or PAL), for a preview
 size_t a26cv_list(uint8_t *out);
 void a26cv_quiet(bool on);      // no sound (a message on the screen)
 

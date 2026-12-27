@@ -130,6 +130,13 @@ if wanted a2600-game; then                                  # our own small prog
     run a2600-game-sim "$kit/src" --card "$out/card" --open "/Atari 2600/TEST.A26" --ms 4000 --script "2000:pad=right+south 2400:pad= 3100:mouse=40,20,1,1"
     expect 'usb: the port is a host' 'note "2600' 'back to the menu'
 fi
+if wanted a2600-list; then                                  # the browser: a picture made, a favorite, the three views
+    rm -rf "$out/list"; mkdir -p "$out/list/Atari 2600/More"
+    python3 "$kit/test/a26/mkrom.py" "$out/list/Atari 2600/One.a26"
+    python3 "$kit/test/a26/mkrom.py" "$out/list/Atari 2600/More/Two.bin" pal
+    run a2600-list-sim "$kit/src" --card "$out/list" --ms 5000 --script "2000:key=2 2100:key= 2500:joy=down 2600:joy= 3000:key=1 3100:key= 4000:key=1 4100:key="
+    expect 'back to the menu'
+fi
 if wanted a2600-open; then
     tree "$out/card"
     run a2600-open-folder "$kit/src" --card "$out/card" --open "/A first file.txt" --ms 2500

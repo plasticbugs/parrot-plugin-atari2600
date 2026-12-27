@@ -284,7 +284,7 @@ static int off_top, off_bottom;         // looks that found something outside, i
 static bool shrunk;                     // it has gone back to 192 lines once
 static int small;                       // times in a row 192 lines would have done
 static int look_lines;
-static int row_src[ARC_H];              // each row's line, -1 none
+static int16_t row_src[ARC_H];              // each row's line, -1 none
 static uint8_t row_pair[ARC_H];
 static int win0, winn;
 static uint8_t __attribute__((aligned(4))) shown[ARC_H][A26_W];     // what each row was made from
@@ -322,7 +322,7 @@ static COLD void window_set(int a, int m) {
             }
             pair++;
         }
-        row_src[r] = y;
+        row_src[r] = (int16_t)y;
         row_pair[r] = pairs && pair && y == at;
         y += row_pair[r] ? 2 : 1;
     }
@@ -554,15 +554,8 @@ static __attribute__((noinline)) HOT void two_of(uint8_t col[8], const uint8_t s
         if (col[i] != a && col[i] != b) col[i] = rest;
 }
 
-// The shape a 2600 has on a TV: its pixel is one and a half of the
-// TMS9918's, so 2 columns and 1 in turns, 16 pixels to 3 cells, and the 160
-// are 240 columns with a black cell at each side.
-#define FIRST 1
-HOT void a26cv_picture(void) {
-    static uint8_t __attribute__((aligned(4))) buf[4][A26_W], merged[A26_W];
-    static const uint8_t __attribute__((aligned(4))) none[A26_W];
-    static const uint8_t from[3][8] = {{0, 0, 1, 2, 2, 3, 4, 4}, {5, 6, 6, 7, 8, 8, 9, 10}, {10, 11, 12, 12, 13, 14, 14, 15}};
-    int have[4] = {-1, -1, -1, -1};
+// every 2nd frame or so: which lines are shown, NTSC or PAL, and which colours
+void a26cv_look(void) {
     age += A26CV_EVERY;
     if (!winn || (age & (age < 80 ? 31 : 7)) == 0) window_look();
     // PAL: 50 frames a second of 312 lines, and other colours
@@ -574,8 +567,20 @@ HOT void a26cv_picture(void) {
         colours();
         all_again = true;
     }
-    if (banner_left && (banner_left -= banner_left > A26CV_EVERY ? A26CV_EVERY : banner_left) == 0) all_again = true;
     if (age > 60) colours_watch();
+}
+
+// The shape a 2600 has on a TV: its pixel is one and a half of the
+// TMS9918's, so 2 columns and 1 in turns, 16 pixels to 3 cells, and the 160
+// are 240 columns with a black cell at each side.
+#define FIRST 1
+HOT void a26cv_picture(void) {
+    static uint8_t __attribute__((aligned(4))) buf[4][A26_W], merged[A26_W];
+    static const uint8_t __attribute__((aligned(4))) none[A26_W];
+    static const uint8_t from[3][8] = {{0, 0, 1, 2, 2, 3, 4, 4}, {5, 6, 6, 7, 8, 8, 9, 10}, {10, 11, 12, 12, 13, 14, 14, 15}};
+    int have[4] = {-1, -1, -1, -1};
+    a26cv_look();
+    if (banner_left && (banner_left -= banner_left > A26CV_EVERY ? A26CV_EVERY : banner_left) == 0) all_again = true;
     for (int r = 0; r < ARC_H; r++) {
         if (banner_left && r >= 184) break;                 // the message's row
         const int y = row_src[r];

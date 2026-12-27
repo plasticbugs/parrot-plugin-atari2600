@@ -39,6 +39,7 @@ extern a26_cart_t a26_cart;
 // The cart's kind from its bytes. NULL, or why it can't run ("NEEDS AN ARM CHIP").
 const char *a26_identify(const uint8_t *rom, uint32_t size, a26_cart_t *cart);
 uint32_t a26_crc32(const uint8_t *p, uint32_t n);
+uint32_t a26_crc32_more(uint32_t crc, const uint8_t *p, uint32_t n);     // carried on from crc (0 at the start)
 // rom stays where it is, and is read as the game runs. work: A26_WORK bytes.
 const char *a26_load(const uint8_t *rom, uint32_t size, uint8_t *work);
 void a26_power(void);           // the console switched off and on (a 32 in 1 cart's next game)
@@ -52,6 +53,7 @@ typedef struct {
     uint8_t console;            // A26_RESET, A26_SELECT held; A26_COLOUR and A26_DIFFn_A as the switches stand
     a26_ctl_t ctl[2];           // what's plugged into each port
     uint8_t paddle[4];          // 0 (fully right) to 255 (fully left)
+    uint8_t paddle_fine[4];     // and 1/256ths of a step
     bool paddle_fire[4];
     uint16_t keypad[2];         // the 12 keys held: bit 0 is 1 ... bit 8 is 9, bit 9 *, bit 10 0, bit 11 #
     uint8_t wheel[2];           // the driving controller's position, 0-3
@@ -59,6 +61,13 @@ typedef struct {
 extern a26_in_t a26_in;
 // What the game seems to read, from how it has read its ports so far.
 a26_ctl_t a26_guess_ctl(void);
+// How the game asked for each paddle the last time, from when it let the capacitors go:
+// when first and last (in colour clocks), and how often it wasn't full, and was.
+typedef struct { uint32_t first, last; uint16_t empty, full; } a26_pot_t;
+extern a26_pot_t a26_pot[4];
+// Which paddle (0-3) a player (0, 1) needs: a few games for one ask for the
+// second or the fourth, and in a few for two the first player has the second.
+int a26_paddle_of(int player);
 
 // ---- the picture ------------------------------------------------------------------------
 #define A26_W 160

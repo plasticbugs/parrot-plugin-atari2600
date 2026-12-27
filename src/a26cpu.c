@@ -34,7 +34,8 @@ static struct {
     uint8_t shift;              // its divider's log2
     bool irq_clear;             // the interrupt flag was cleared since it ran out
 } riot;
-static struct { uint32_t pot, timed, swa_out, frames; } reads;    // how the game reads its ports
+static struct { uint32_t pot, timed, by[4], swa_out, frames; } reads;    // how the game reads its ports
+static bool swapped;                    // player 1 has the second paddle
 static int8_t known = -1;               // what a game that's hard to tell uses, an a26_ctl_t
 
 static uint8_t port_a(void) {
@@ -151,8 +152,9 @@ bool a26_keypad_down(int port, int col) {
     return false;
 }
 
-void a26_count_pot(bool charging) {
+void a26_count_pot(int n, bool charging) {
     reads.pot++;
+    reads.by[n] += charging;
     reads.timed += charging;
 }
 
@@ -171,9 +173,21 @@ void a26_known_ctl(uint32_t crc) {
         {0xce7268b3, A26_STICK}, {0x3b0ffd89, A26_STICK},   // Space Canyon, Space Cavern
         {0x360cd741, A26_DRIVING},                          // Indy 500
     };
+    static const uint32_t second[] = {0xe4bc89c4, 0xb37eec6c, 0x9e36d347, 0x3f666a73};    // Video Olympics, Jedi Arena, Street Racer
+    swapped = false;
+    for (unsigned i = 0; i < 4; i++) swapped |= second[i] == crc;
     known = -1;
     for (unsigned i = 0; i < sizeof games / sizeof games[0]; i++)
         if (games[i].crc == crc) known = (int8_t)games[i].ctl;
+}
+
+int a26_paddle_of(int player) {
+    int one = 0;
+    for (int n = 1; n < 4; n++)
+        if (reads.by[n] > reads.by[one]) one = n;
+    if (swapped) one = 1;
+    else if (reads.by[one] < 8 * reads.by[0] + 64) one = 0;
+    return player ? one == 1 ? 0 : 1 : one;
 }
 
 a26_ctl_t a26_guess_ctl(void) {

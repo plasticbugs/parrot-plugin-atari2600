@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Parrot Cart contributors
 //
 // Atari 2600: plays Atari 2600 games (.a26 and .bin files) on the ColecoVision.
+// Started with a game it plays it, and started by itself it shows its own
+// browser of the games on the card (a26brow.c), with pictures it makes.
 //
 // The cart has two cores. Core 1 is the cartridge: it answers the console's
 // reads from the SDK's frame kernel, which runs one list of video and sound
@@ -17,6 +19,10 @@
 // stick or a mouse. A game for the 2600's keypads gets the console's
 // keypads, and then the fire buttons are Reset (left) and Select (right).
 // Controller 2 and USB pad 2 are player 2. A pad's + is Reset, - is Select.
+// 0 (a pad's Capture, or L and R together; P or F12) keeps the screen as the
+// game's picture in the browser, and 3 held for a second (a pad's Home, or
+// ZL and ZR held; Esc) goes there. In a keypad game, whose keys are all the
+// game's, the stick does it: left for the picture, right held for the browser.
 #include <stdio.h>
 #include <string.h>
 
@@ -24,6 +30,8 @@
 
 #include "a26.h"
 #include "a26cv.h"
+#include "a26main.h"
+#include "a26paddle.h"
 #include "arcade/arcrun.h"
 #include "cvdiag.h"
 #include "cvframes.h"
@@ -53,7 +61,7 @@ static void publish(void) {
 
 // Every pass of the loop, and a few times in each of the 2600's frames
 // (a26_poll): a list for each TV frame, made as the frame starts.
-static void feed(void) {
+void feed(void) {
     cvf_task(time_us_32());     // RESET, the power, the menu's combo (it doesn't return then)
     cvusb_task();
     if (pending) publish();
@@ -82,51 +90,105 @@ static void __attribute__((noreturn)) stop(const char *what, const char *more, c
 static uint8_t __attribute__((aligned(4))) rom_ram[ROM_RAM];
 static uint8_t *rom = rom_ram;
 static uint8_t __attribute__((aligned(4))) work[A26_WORK];
-static uint8_t sector[512];
-static fs_t fs;
-static fs_file_t file;
+uint8_t sector[512];
+fs_t fs;
+uint8_t *big;
 
-static bool read_rom(uint32_t n) {
-    for (uint32_t k = 0; k * 512 < n; k++) {
-        const uint32_t lba = fs_lba(&fs, k), m = n - k * 512 < 512 ? n - k * 512 : 512;
-        if (!lba || !cvsd_read(lba, sector)) return false;
-        memcpy(rom + 512 * k, sector, m);
-        if ((k & 7) == 7) feed();
+static fs_file_t file;
+static uint32_t rom_at;                     // sectors read
+static uint32_t playing;                    // the CRC of the game that's running
+
+// the file system's sectors: the console gets its lists meanwhile
+static bool card_read(uint32_t lba, uint8_t *to) {
+    static uint8_t n;
+    if ((++n & 3) == 0) feed();
+    return cvsd_read(lba, to);
+}
+static bool card_write(uint32_t lba, const uint8_t *from) {
+    feed();
+    return cvsd_write(lba, from);
+}
+
+const char *rom_open(const fs_file_t *f) {
+    file = *f;
+    rom_at = 0;
+    if (file.size > A26_ROM_MAX) return "THE GAME IS TOO BIG";
+    if (file.size < 1024) return "THAT ISN'T A 2600 GAME";
+    if (file.size > ROM_RAM && !big) return "TOO BIG WITHOUT THE CART'S PSRAM";
+    if (fs_open(&fs, &file) != FS_OK) return "THE FILE WON'T OPEN";
+    rom = file.size > ROM_RAM ? big + BIG_ROM : rom_ram;
+    return NULL;
+}
+int rom_more(int sectors) {
+    const uint32_t size = (uint32_t)file.size;
+    for (; sectors-- && rom_at * 512 < size; rom_at++) {
+        const uint32_t lba = fs_lba(&fs, rom_at), left = size - rom_at * 512;
+        if (!lba || !card_read(lba, sector)) return -1;
+        memcpy(rom + 512 * rom_at, sector, left < 512 ? left : 512);
     }
+    return rom_at * 512 < size;
+}
+static bool store_is_open;
+const char *rom_start(uint32_t *crc) {
+    *crc = a26_crc32(rom, (uint32_t)file.size);
+    const char *const err = a26_load(rom, (uint32_t)file.size, work);
+    if (!err) {
+        const unsigned f = store_is_open ? st_flags(*crc) : 0;
+        a26cv_set_colours(f & ST_TINT1 ? 1 : f & ST_TINT2 ? 2 : 0);
+        a26cv_start();
+        a26_out = a26cv_px;
+    }
+    return err;
+}
+
+static void on_exit_(void) { st_finish(); }
+void store_open(void) {
+    if (store_is_open || !big) return;
+    store_is_open = true;
+    st_open(&fs, big + BIG_STORE, time_us_32());
+    cvf_on_exit(on_exit_);                  // (RESET as something is being written: it's finished first)
+}
+static bool mount(void) {
+    if (!cvsd_card_in() || !(cvsd_resume() || cvsd_init()) || fs_mount(&fs, card_read) != FS_OK) return false;
+    fs_set_writer(&fs, card_write);
     return true;
 }
 
-static void game_load(void) {
-    const cvl_t *b = cvf_launch();
-    if (!b || !b->path[0]) stop("  PICK A GAME IN THE MENU", "  ITS FILE IS A .A26 OR A .BIN", NAME ": pick a game");
-    const char *slash = strrchr(b->path, '/');
+// reads the game and switches it on: false (and why, on the screen for a moment) if it can't run
+static bool game_load(const fs_file_t *f) {
     char name[33];
-    snprintf(name, sizeof name, "  %.28s", slash ? slash + 1 : b->path);
+    a26cv_quiet(true);
+    a26cv_clear();
+    a26cv_text(2, C_LYELLOW, "  ATARI 2600");
+    snprintf(name, sizeof name, "  %.28s", f->name);
     a26cv_text(4, C_WHITE, name);
     a26cv_text(6, C_GRAY, "  LOADING");
-    if (cvsd_open_launched(&fs, b, false, &file) != FS_OK) stop("  THE FILE WON'T OPEN", "", NAME ": can't open it");
-    if (file.size > A26_ROM_MAX) stop("  THE GAME IS TOO BIG", "  256 KB IS THE MOST", NAME ": the game is too big");
-    if (file.size < 1024) stop("  THAT ISN'T A 2600 GAME", "", NAME ": not a 2600 game");
-    if (file.size > ROM_RAM) {
-        if (!cvpsram_init()) stop("  THE GAME IS TOO BIG", "  WITHOUT THE CART'S PSRAM", NAME ": no PSRAM for this game");
-        rom = CVPSRAM_CACHED;
-    }
-    if (!read_rom((uint32_t)file.size)) stop("  THE CARD DIDN'T READ", "", NAME ": a read failed");
-    const char *err = a26_load(rom, (uint32_t)file.size, work);
-    if (err) {
-        static char what[33], note[33];
-        snprintf(what, sizeof what, "  %.30s", err);
-        snprintf(note, sizeof note, "2600: %.26s", err);
-        stop(what, "  THIS PLUGIN CAN'T RUN IT", note);
-    }
+    const char *err = rom_open(f);
+    int r = 1;
+    while (!err && (r = rom_more(8)) > 0) feed();
+    if (!err && r < 0) err = "THE CARD DIDN'T READ";
+    if (!err) err = rom_start(&playing);
+    if (!err) return true;
+    static char what[40], note[40];
+    snprintf(what, sizeof what, "  %.30s", err);
+    snprintf(note, sizeof note, "2600: %.26s", err);
+    if (!big) stop(what, "", note);
+    a26cv_text(6, C_GRAY, "");
+    a26cv_text(10, C_LRED, what);
+    cvf_note(note);
+    for (const uint32_t t = cvf_frames(); cvf_frames() - t < 180;) feed();
+    return false;
 }
 
 // ---- the controls -----------------------------------------------------------------------
-static cvin_t in;
+cvin_t in;
+a26keys_t kb = {.digit = -1};
 static uint8_t switches = A26_COLOUR;       // both difficulties B, as most games' manuals start
 static int plugged = -1;            // a26_ctl_t, or -1: what the game seems to read
-static int32_t turn[2] = {128 << 8, 128 << 8};      // the paddles, 0-255 in 1/256ths
-static int32_t speed[2];
+static paddle_t paddle[2];
+static uint8_t mouse_mid;
+// how far a mouse goes for a paddle's whole turn, in its counts (about 1000 to the inch, most of them)
+static const struct { int32_t counts; const char *name; } mouse_speeds[] = {{2000, "  MOUSE: MEDIUM"}, {1000, "  MOUSE: FAST"}, {4000, "  MOUSE: SLOW"}};
 static uint8_t wheel[2], wheel_wait[2];
 
 static const char *const ctl_names[] = {"  JOYSTICKS", "  PADDLES", "  KEYPADS", "  DRIVING CONTROLLERS"};
@@ -138,11 +200,68 @@ static uint16_t key_bit(int key) {      // the 2600's keypad: 123 456 789 *0#
     return key < 0 ? 0 : key == CVIN_STAR ? 1u << 9 : key == CVIN_HASH ? 1u << 11 : key == 0 ? 1u << 10 : (uint16_t)(1u << (key - 1));
 }
 
-static void controls(void) {
+void read_controls(void) {
     uint8_t joy, fire, lines;
     cvf_input(&joy, &fire, &lines);
     cvin_frame(&in, joy, fire, lines);
+    a26keys_update(&kb);
+    // (the keyboard's part goes in as the console's own controller's)
+    in.console_held |= kb.held;
+    if (in.console_key < 0) in.console_key = kb.digit;
     cvin_update(&in);
+}
+
+// Keep this picture, and back to the browser: a press, and a key held for a second.
+static bool photo_was;
+static uint32_t back_since;
+static bool back_on, back_told, shot_sent;
+static void next_colours(void) {
+    static const char *const names[] = {"  COLORS: AUTO", "  COLORS: SHIFTED ONE WAY", "  COLORS: SHIFTED THE OTHER WAY"};
+    const int set = (a26cv_colour_set() + 1) % 3;
+    a26cv_set_colours(set);
+    a26cv_banner(names[set]);
+    if (store_is_open) st_set_flags(playing, set == 1 ? ST_TINT1 : set == 2 ? ST_TINT2 : 0, (set == 1 ? 0 : ST_TINT1) | (set == 2 ? 0 : ST_TINT2));
+}
+static bool leaving(bool photo, bool back) {
+    if (photo && !photo_was) {
+        store_open();
+        pic_frame_t *const f = big ? shot_room() : NULL;
+        if (!big || st_why || st_full) {
+            a26cv_banner(st_full || st_why == ST_FULL ? "  NO ROOM ON THE CARD" : "  THE CARD CAN'T BE WRITTEN TO");
+        } else if (f) {
+            pic_take(f);
+            shot_begin(playing, true);
+            shot_sent = true;
+            a26cv_banner("  THIS IS ITS PICTURE NOW");
+        }
+    }
+    photo_was = photo;
+    if (shot_sent && !shot_busy()) {
+        shot_sent = false;
+        if (st_why || st_full) a26cv_banner("  THE PICTURE DIDN'T WRITE");
+    }
+    if (!back) {
+        if (back_on && cvf_frames() - back_since < 30) next_colours();
+        back_on = false;
+        return false;
+    }
+    if (!back_on) {
+        back_on = true;
+        back_since = cvf_frames();
+        back_told = false;
+    }
+    if (!back_told && cvf_frames() - back_since >= 30) {
+        back_told = true;
+        a26cv_banner(big ? "  HOLD IT FOR THE GAMES" : "  NO PSRAM, SO NO LIST OF GAMES");
+    }
+    return big && cvf_frames() - back_since >= 60;
+}
+
+// true: back to the browser
+static bool controls(void) {
+    uint8_t joy, fire, lines;
+    read_controls();
+    bool photo = kb.typed == 'p' || kb.typed == 'P' || kb.typed == KEY_F12, back = false;
     const a26_ctl_t ctl = plugged >= 0 ? (a26_ctl_t)plugged : a26_guess_ctl();
     const uint8_t h = in.held;
     uint8_t stick[2] = {(uint8_t)((h & CVIN_UP ? A26_UP : 0) | (h & CVIN_DOWN ? A26_DOWN : 0) | (h & CVIN_LEFT ? A26_LEFT : 0) |
@@ -159,15 +278,14 @@ static void controls(void) {
         if (h & CVIN_FIRE_L) console |= A26_RESET;
         if (h & CVIN_FIRE_R) console |= A26_SELECT;
         if (cvin_pressed(&in) & CVIN_UP) plugged = A26_STICK, a26cv_banner(ctl_names[A26_STICK]);
+        photo |= h & CVIN_LEFT;
+        back = h & CVIN_RIGHT;
     } else {
         if (in.key == 1 || in.key == CVIN_HASH) console |= A26_RESET;
         if (in.key == 2 || in.key == CVIN_STAR) console |= A26_SELECT;
-        if (pressed == 3) {
-            static const char *const names[] = {"  COLORS: AUTO", "  COLORS: SHIFTED ONE WAY", "  COLORS: SHIFTED THE OTHER WAY"};
-            const int set = (a26cv_colour_set() + 1) % 3;
-            a26cv_set_colours(set);
-            a26cv_banner(names[set]);
-        } else if (pressed == 4) {
+        photo |= in.key == 0;
+        back = in.key == 3;
+        if (pressed == 4) {
             switches ^= A26_COLOUR;
             a26cv_banner(switches & A26_COLOUR ? "  COLOR" : "  BLACK AND WHITE");
         } else if (pressed == 5) {
@@ -188,33 +306,46 @@ static void controls(void) {
             a26cv_banner(a26cv_steady ? "  FLICKER HELD STILL" : "  FLICKER AS IT IS");
         }
     }
-    int32_t aim[2] = {-1, -1};                              // a pad's left stick: where the paddle is
+    int lx[2] = {0, 0};                                     // a pad's left stick: where the paddle is
+    int32_t dx = 0;                                         // the mouse, up to this very frame
     for (int n = 0; n < CVUSB_PAD_MAX; n++) {
         gamepad_t p;
         if (!cvusb_pad(n, &p)) continue;
         const int who = n;
+        photo |= (p.buttons & GP_CAPTURE) || (p.buttons & (GP_L | GP_R)) == (GP_L | GP_R);
+        back |= (p.buttons & GP_HOME) || (p.buttons & (GP_ZL | GP_ZR)) == (GP_ZL | GP_ZR);
         if (p.buttons & GP_PLUS) console |= A26_RESET;
         if (p.buttons & GP_MINUS) console |= A26_SELECT;
         stick[who] |= dirs_of(cvusb_pad_dirs(&p));
         if (p.buttons & (GP_SOUTH | GP_EAST | GP_WEST | GP_NORTH)) stick[who] |= A26_FIRE;
-        if (ctl == A26_PADDLES && (p.lx > 300 || p.lx < -300)) aim[who] = (2048 - p.lx) * 16;
+        lx[who] = p.lx;
     }
+    bool mouse_key = kb.typed == 'm' || kb.typed == 'M';
     cvmouse_t m;
     if (cvusb_mouse(&m)) {
-        turn[0] -= m.dx * 200;
-        if (m.buttons) stick[0] |= A26_FIRE;
+        dx = m.dx;
+        if (m.buttons & 3) stick[0] |= A26_FIRE;
+        mouse_key |= m.buttons & ~mouse_mid & 4;
+        mouse_mid = m.buttons;
+    } else {
+        mouse_mid = 0;
+    }
+    if (mouse_key) {
+        st_set.mouse = (uint8_t)((st_set.mouse + 1) % 3);
+        a26cv_banner(mouse_speeds[st_set.mouse].name);
+        if (store_is_open) st_changed();
     }
     for (int k = 0; k < 2; k++) {
-        // a paddle turns faster the longer the stick is held
         const int d = stick[k] & A26_LEFT ? 1 : stick[k] & A26_RIGHT ? -1 : 0;
-        if (!d) speed[k] = 0;
-        else if (speed[k] < 1400) speed[k] += 90;
-        if (aim[k] >= 0) turn[k] = aim[k];
-        else turn[k] += d * (200 + speed[k]);
-        if (turn[k] < 0) turn[k] = 0;
-        if (turn[k] > 0xffff) turn[k] = 0xffff;
-        a26_in.paddle[k] = (uint8_t)(turn[k] >> 8);
-        a26_in.paddle_fire[k] = stick[k] & A26_FIRE;
+        if (ctl == A26_PADDLES) {
+            const int n = a26_paddle_of(k);
+            const a26_pot_t *const s = &a26_pot[n];
+            paddle_reads(&paddle[k], s->first, s->last, s->empty, s->full);
+            const uint16_t at = paddle_frame(&paddle[k], lx[k] > 300 || lx[k] < -300 ? 0 : d, lx[k], k ? 0 : dx, mouse_speeds[st_set.mouse].counts);
+            a26_in.paddle[n] = (uint8_t)(at >> 8);
+            a26_in.paddle_fine[n] = (uint8_t)at;
+            a26_in.paddle_fire[n] = stick[k] & A26_FIRE;
+        }
         // the driving controller: a step every 3 frames
         if (d && !wheel_wait[k]) {
             wheel[k] = (uint8_t)((wheel[k] - d) & 3);
@@ -227,6 +358,7 @@ static void controls(void) {
         a26_in.ctl[k] = ctl;
     }
     a26_in.console = console;
+    return leaving(photo, back) || kb.typed == KEY_ESC;
 }
 
 // ---- the note: pictures a second, late lists, a frame's time, the speed -----------------
@@ -238,6 +370,59 @@ static void note_update(uint32_t pictures, uint32_t frames, uint32_t due, uint32
              (unsigned long)(us / 100 % 10), (unsigned long)due);
     note[32] = 0;
     cvf_note(note);
+}
+
+// a TV frame's time in the 2600's lines
+#define TV_LINES 262
+
+// the game, until the player goes back to the browser
+static void play(void) {
+    switches = A26_COLOUR;
+    plugged = -1;
+    cvin_pressed(&in);
+    cvin_key(&in);
+    memset(&a26_in, 0, sizeof a26_in);
+    paddle_start(&paddle[0]);
+    paddle_start(&paddle[1]);
+    a26_in.paddle[2] = a26_in.paddle[3] = 128;              // (games for four: nobody turns these)
+    back_on = false;
+    arc_late_start(&late, cvf_frames(), cvf_waiting());     // late lists from here: not the load's
+
+    // Each TV frame is 262 lines' time, and a frame of the game takes what
+    // it has: a PAL game's 312 lines come 50 times a second, as they should.
+    int32_t credit = 0;
+    uint32_t tv = cvf_frames();
+    uint32_t sec_t = time_us_32(), sec_pictures = 0, sec_frames = 0, sec_lines = 0, sec_tv = tv, sec_us = 0;
+    for (;;) {
+        feed();
+        const uint32_t now = cvf_frames();
+        credit += (int32_t)(now - tv) * TV_LINES;
+        tv = now;
+        if (credit <= 0) continue;                          // ahead of the TV: wait for it
+        if (credit > TV_LINES * 4) credit = TV_LINES;       // far behind: the game slows down instead
+        if (controls()) return;
+        const uint32_t t0 = time_us_32();
+        int lines = a26_frame();
+        a26cv_frame();
+        if (lines > 250 && lines < 275) lines = TV_LINES;   // (near enough: in step with the TV)
+        if (lines < 100) lines = 100;
+        credit -= lines;
+        sec_lines += (uint32_t)lines;
+        sec_us += time_us_32() - t0;
+        sec_frames++;
+        if (credit <= TV_LINES && a26cv_want_picture()) {
+            a26cv_picture();
+            sec_pictures++;
+        } else if (store_is_open) {
+            shot_step();                                    // (a picture on its way to the card)
+        }
+        if (time_us_32() - sec_t >= 1000000) {
+            note_update(sec_pictures, sec_frames, sec_lines * 100 / ((cvf_frames() - sec_tv) * TV_LINES + 1), sec_us);
+            sec_t = time_us_32();
+            sec_pictures = sec_frames = sec_lines = sec_us = 0;
+            sec_tv = cvf_frames();
+        }
+    }
 }
 
 int main(void) {
@@ -254,43 +439,28 @@ int main(void) {
     list_seen = cvf_frames() - 1;
     cvusb_start();
     feed();
-    game_load();
-    a26cv_start();
-    a26_out = a26cv_px;
+    if (cvpsram_init()) big = CVPSRAM_CACHED;
+    if (!mount()) stop("  THE CARD DOESN'T READ", "", NAME ": can't read the card");
     a26_poll = feed;
-    arc_late_start(&late, cvf_frames(), cvf_waiting());     // late lists from here: not the load's
 
-    // Each TV frame is 262 lines' time, and a frame of the game takes what
-    // it has: a PAL game's 312 lines come 50 times a second, as they should.
-    int32_t credit = 0;
-    uint32_t tv = cvf_frames();
-    uint32_t sec_t = time_us_32(), sec_pictures = 0, sec_frames = 0, sec_lines = 0, sec_tv = tv, sec_us = 0;
+    const cvl_t *const b = cvf_launch();
+    bool go = false;
+    if (b && b->path[0]) {                                  // a game picked in the menu
+        fs_file_t f;
+        store_open();                                       // (its colors, and the mouse's speed)
+        cvsd_launched_file(b, &f);
+        go = game_load(&f);
+    } else if (!big) {
+        stop("  PICK A GAME IN THE MENU", "  (THE LIST NEEDS THE PSRAM)", NAME ": pick a game");
+    }
     for (;;) {
-        feed();
-        const uint32_t now = cvf_frames();
-        credit += (int32_t)(now - tv) * 262;
-        tv = now;
-        if (credit <= 0) continue;                          // ahead of the TV: wait for it
-        if (credit > 262 * 4) credit = 262;                 // far behind: the game slows down instead
-        controls();
-        const uint32_t t0 = time_us_32();
-        int lines = a26_frame();
-        a26cv_frame();
-        if (lines > 250 && lines < 275) lines = 262;        // (near enough: in step with the TV)
-        if (lines < 100) lines = 100;
-        credit -= lines;
-        sec_lines += (uint32_t)lines;
-        sec_us += time_us_32() - t0;
-        sec_frames++;
-        if (credit <= 262 && a26cv_want_picture()) {
-            a26cv_picture();
-            sec_pictures++;
-        }
-        if (time_us_32() - sec_t >= 1000000) {
-            note_update(sec_pictures, sec_frames, sec_lines * 100 / ((cvf_frames() - sec_tv) * 262 + 1), sec_us);
-            sec_t = time_us_32();
-            sec_pictures = sec_frames = sec_lines = sec_us = 0;
-            sec_tv = cvf_frames();
-        }
+        if (go) play();
+        cvf_note(NAME);
+        const lib_game_t *const g = browser(playing);
+        if (!g) stop("  PUT YOUR GAMES ON THE CARD", "  IN THE FOLDER ATARI 2600", NAME ": no games in /Atari 2600");
+        fs_file_t f;
+        lib_file(g, &f);
+        playing = g->crc;                                   // (the browser comes back to it whatever happens)
+        go = game_load(&f);
     }
 }

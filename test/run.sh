@@ -271,24 +271,40 @@ b2b_fails() {
 # card() puts files of yours on a card image too, FILE=/PATH:
 #   card "MS-DOS FAT32:MBRSPUD:fat32" "$out/game.rom=/GAMES/GAME.ROM"
 lib2600="--src ../lib/arcade/arcscreen.c --src ../lib/arcade/arclist.c --include ../lib"
-if wanted a2600; then
+lib2600="$lib2600 --src ../sdk/firmware/revc/sdk/cvfont.c"
+if wanted a2600; then                                       # no card
     # shellcheck disable=SC2086
     PC_END=3000 PC_SCRIPT="500:joy=up+fire 900:joy= 1200:key=5 1500:key= 2000:joy=fire2 2300:joy= 2400:joy2=left+fire 2600:joy2= 2700:key2=3 2900:key2=" \
-        run a2600 "$kit/src" $lib2600 'note "Atari 2600: pick a game"' 'back to the menu'
+        run a2600 "$kit/src" $lib2600 "note \"Atari 2600: can't read the card\"" 'back to the menu'
 fi
-if wanted a2600-game; then                                  # a small program of our own, played
+if wanted a2600-game; then                                  # a small program of our own, played, and to the browser and back
     python3 "$kit/test/a26/mkrom.py" "$out/test.a26"
     card "MS-DOS FAT32:MBRSPUD:fat32" "$out/test.a26=/Atari 2600/TEST.A26"
     # shellcheck disable=SC2086
-    PC_CARD=$out/card-fat32.cdr PC_OPEN="/Atari 2600/TEST.A26" PC_END=6000 \
-        PC_SCRIPT="2500:joy=left+fire 2800:joy= 3000:pad=right+south 3300:pad= 3500:mouse=40,20,1,0 3700:key=5 3800:key= 4000:key=8 4100:key=" \
+    PC_CARD=$out/card-fat32.cdr PC_OPEN="/Atari 2600/TEST.A26" PC_END=12000 \
+        PC_SCRIPT="2500:joy=left+fire 2800:joy= 3000:pad=right+south 3300:pad= 3500:mouse=40,20,1,0 3700:key=5 3800:key= 4000:key=8 4100:key= 4500:key=3 5800:key= 6000:snap=browser 7000:joy=fire 7200:joy=" \
         run a2600-game "$kit/src" $lib2600 'usb: the port is a host' 'note "2600 [0-9]*/s' 'psg 80' 'back to the menu'
 fi
+if wanted a2600-list; then                                  # the browser, from no pictures: three games, one in a folder, one spoiled
+    python3 "$kit/test/a26/mkrom.py" "$out/test.a26"
+    python3 "$kit/test/a26/mkrom.py" "$out/pal.a26" pal
+    python3 -c 'import sys; sys.stdout.buffer.write(bytes([0x4C, 0, 0xF0]) + bytes(4089) + bytes([0, 0xF0, 0, 0xF0]))' > "$out/blank.bin"    # it does nothing for ever
+    card "MS-DOS FAT16:MBRSPUD:fat16" "$out/test.a26=/Atari 2600/Test one.a26" "$out/pal.a26=/Atari 2600/More/Test two.BIN" "$out/blank.bin=/Atari 2600/Blank.bin"
+    # shellcheck disable=SC2086
+    PC_CARD=$out/card-fat16.cdr PC_END=16000 \
+        PC_SCRIPT="1500:snap=list 2000:joy=down 2050:joy= 3000:key=2 3100:key= 9000:key=1 9100:key= 10000:snap=big 10100:key=1 10200:key=" \
+        run a2600-list "$kit/src" $lib2600 'usb: the port is a host' "cvf_on_exit's function" 'back to the menu'
+    card_fsck fat16 "MS-DOS FAT16"
+    "$kit/test/a26/run.sh" build && got=$("${TMPDIR:-/tmp}/parrotcart-a26/store" "$out/card-fat16.cdr")
+    if [ "$got" = "2 pictures, 1 favorites, view 2" ]; then echo "  the card has $got"
+    else echo "  FAIL: the card has $got"; status=1; fi
+fi
 if wanted a2600-open; then
-    card "MS-DOS FAT32:MBRSPUD:fat32"
+    python3 "$kit/test/a26/mkrom.py" "$out/test.a26"
+    card "MS-DOS FAT32:MBRSPUD:fat32" "$out/test.a26=/Atari 2600/TEST.A26"
     # shellcheck disable=SC2086
     PC_CARD=$out/card-fat32.cdr PC_OPEN="/A first file.txt" PC_END=2500 \
-        run a2600-open "$kit/src" $lib2600 "note \"(Atari 2600: not a 2600 game|2600: AN UNKNOWN)" 'back to the menu'
+        run a2600-open "$kit/src" $lib2600 "note \"2600: THAT ISN'T A 2600 GAME" 'back to the menu'
 fi
 if wanted a2600-core; then                                  # the 2600 itself (test/a26/test.c)
     echo "== a2600-core"

@@ -17,6 +17,12 @@
 #else
 #define HOT
 #endif
+// (for what's done once a game: small)
+#if defined(__GNUC__) && !defined(__clang__)
+#define COLD __attribute__((noinline, optimize("Os")))
+#else
+#define COLD
+#endif
 
 const char *const a26_type_names[A26_TYPES] = {"AUTO", "2K", "4K", "F8", "F6", "F4", "E0", "E7", "3F", "3E", "FE",
                                                "UA", "CV", "FA", "F0", "0840", "EF", "DPC", "AR", "32IN1", "FV", "SB"};
@@ -63,7 +69,7 @@ static bool fe_code(const uint8_t *p, uint32_t n) {
     return HAS("\x20\x00\xd0\xc6\xc5") || HAS("\x20\xc3\xf8\xa5\x82") || HAS("\xd0\xfb\x20\x73\xfe") || HAS("\x20\x00\xf0\x84\xd6");
 }
 
-const char *a26_identify(const uint8_t *p, uint32_t n, a26_cart_t *c) {
+COLD const char *a26_identify(const uint8_t *p, uint32_t n, a26_cart_t *c) {
     *c = (a26_cart_t){A26_4K, false, n};
     if (n < 64) return "THE FILE IS TOO SMALL";
     if (n > A26_ROM_MAX) return "THE ROM IS TOO BIG";
@@ -120,8 +126,9 @@ const char *a26_identify(const uint8_t *p, uint32_t n, a26_cart_t *c) {
     return NULL;
 }
 
-uint32_t a26_crc32(const uint8_t *p, uint32_t n) {
-    uint32_t c = 0xffffffffu;
+uint32_t a26_crc32(const uint8_t *p, uint32_t n) { return a26_crc32_more(0, p, n); }
+uint32_t a26_crc32_more(uint32_t c, const uint8_t *p, uint32_t n) {
+    c = ~c;
     static const uint32_t t[16] = {0x00000000, 0x1db71064, 0x3b6e20c8, 0x26d930ac, 0x76dc4190, 0x6b6b51f4, 0x4db26158, 0x5005713c,
                                    0xedb88320, 0xf00f9344, 0xd6d6a3e8, 0xcb61b38c, 0x9b64c2b0, 0x86d3d2d4, 0xa00ae278, 0xbdbdf21c};
     while (n--) {
@@ -224,7 +231,7 @@ static void ar_map(uint8_t control) {
     ar_pages();
 }
 
-static void ar_fill(uint8_t id) {
+COLD static void ar_fill(uint8_t id) {
     const uint32_t n = rom_size / 8448;
     const uint8_t *load = rom, *head = rom + 0x2000;
     if (rom_size == 6144) {                                 // three banks as they are, no header
@@ -250,7 +257,7 @@ static void ar_fill(uint8_t id) {
     ram[AR_ROM + 0x96] = head[2];
 }
 
-static void ar_reset(void) {
+COLD static void ar_reset(void) {
     memset(ram, 0, AR_ROM);
     uint8_t *const r = ram + AR_ROM;
     memset(r, 0, 0x800);
@@ -540,7 +547,7 @@ static HOT void snoop_ar(uint16_t a, uint8_t v) {
 void a26_cpu_reset(void);
 void a26_known_ctl(uint32_t crc);
 
-void a26_power(void) {
+COLD void a26_power(void) {
     a26_snoop = NULL;
     a26_low_write = NULL;
     a26_stack = NULL;

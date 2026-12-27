@@ -18,6 +18,7 @@ set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
 add_executable(atari_2600 src/main.c src/a26cpu.c src/a26tia.c src/a26cart.c src/a26cv.c src/a26snd.c
+               src/a26paddle.c src/a26pic.c src/a26store.c src/a26lib.c src/a26shot.c src/a26brow.c
                ${PARROTCART_DIR}/lib/arcade/arcscreen.c
                ${PARROTCART_DIR}/lib/arcade/arclist.c)
 target_include_directories(atari_2600 PRIVATE src)
@@ -28,7 +29,9 @@ target_compile_definitions(atari_2600 PRIVATE PICO_PRINTF_SUPPORT_FLOAT=0 PICO_P
 set_source_files_properties(src/a26tia.c src/a26cv.c PROPERTIES COMPILE_OPTIONS "-O3;-fno-data-sections")
 set_source_files_properties(src/a26cpu.c src/a26cart.c ${PARROTCART_DIR}/lib/arcade/arcscreen.c
                             PROPERTIES COMPILE_OPTIONS "-O2;-fno-data-sections")
-set_source_files_properties(src/main.c src/a26snd.c
+set_source_files_properties(src/a26pic.c PROPERTIES COMPILE_OPTIONS "-O2")
+set_source_files_properties(src/main.c src/a26snd.c src/a26paddle.c src/a26store.c src/a26lib.c src/a26shot.c src/a26brow.c
+                            ${PARROTCART_DIR}/sdk/firmware/revc/sdk/cvfont.c
                             ${PARROTCART_DIR}/sdk/firmware/revc/sdplayer/fsro.c
                             ${PARROTCART_DIR}/sdk/firmware/revc/sdk/cvsd.c
                             ${PARROTCART_DIR}/sdk/firmware/revc/sdk/cvpad.c
@@ -44,7 +47,8 @@ parrotcart_frames(atari_2600 CONTROLLER2)   # a whole picture every TV frame: th
 #   CARD                          the card: files and saves (a plugin with
 #                                 OPENS needs it to read its file)
 # To add one later, add its word here and its code to src/main.c.
-cvcart_features(atari_2600 PADS MOUSE PSRAM CARD)
+cvfont_use(atari_2600)
+cvcart_features(atari_2600 PADS KEYBOARD MOUSE PSRAM CARD)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.

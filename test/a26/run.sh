@@ -1,14 +1,37 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-3-Clause
-# test/a26/run.sh -- the 2600's own tests, with no games (test.c)
+# test/a26/run.sh -- the 2600's own tests, with no games (test.c). build: only builds them
 set -e
 kit=$(cd "$(dirname "$0")/../.." && pwd)
 out=${TMPDIR:-/tmp}/parrotcart-a26
 mkdir -p "$out"
 sdk=$kit/sdk/firmware/revc
+core="$kit/src/a26cpu.c $kit/src/a26tia.c $kit/src/a26cart.c $kit/src/a26cv.c $kit/src/a26snd.c $kit/src/a26pic.c"
 python3 "$kit/test/a26/mkrom.py" "$out/test.a26"
 python3 "$kit/test/a26/mkrom.py" "$out/pal.a26" pal
 ${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-    -I"$kit/src" -I"$kit/lib" -I"$sdk/sdk" -I"$sdk/midihello" "$kit/test/a26/test.c" "$kit"/src/a26*.c \
+    -I"$kit/src" -I"$kit/lib" -I"$sdk/sdk" -I"$sdk/midihello" "$kit/test/a26/test.c" $core \
     "$kit/lib/arcade/arcscreen.c" "$kit/lib/arcade/arclist.c" -lm -o "$out/test"
-"$out/test" "$out/test.a26" "$out/pal.a26"
+[ "$1" = build ] || "$out/test" "$out/test.a26" "$out/pal.a26"
+
+# the paddles, turned by a mouse and sticks (paddle.c)
+${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$kit/src" "$kit/test/a26/paddle.c" "$kit/src/a26paddle.c" -o "$out/paddle"
+[ "$1" = build ] || "$out/paddle"
+
+# the browser's files, with the power cut at every write (store.c): on a Mac all
+# three file systems, elsewhere FAT (tools/mkcard.sh)
+${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$kit/src" -I"$kit/lib" -I"$sdk/sdk" -I"$sdk/midihello" "$kit/test/a26/store.c" $core "$sdk/sdplayer/fsro.c" \
+    "$kit/lib/arcade/arcscreen.c" "$kit/lib/arcade/arclist.c" -lm -o "$out/store"
+[ "$1" = build ] && exit 0
+rm -rf "$out/tree"
+mkdir -p "$out/tree/Atari 2600" "$out/tree/GAMES"
+cp "$out/test.a26" "$out/tree/Atari 2600/TEST.A26"
+python3 -c 'import random, sys; random.seed(1); sys.stdout.buffer.write(bytes(random.randrange(256) for _ in range(200000)))' > "$out/tree/GAMES/KEEP.ROM"
+all="fat16:32 fat32:300"
+command -v hdiutil >/dev/null 2>&1 && [ -z "$NO_HDIUTIL" ] && all="$all exfat:32"
+for c in $all; do
+    "$kit/tools/mkcard.sh" "$out/tree" "$out/store.img" "${c%:*}" mbr "${c#*:}"
+    "$out/store" "$out/store.img" /GAMES/KEEP.ROM
+done

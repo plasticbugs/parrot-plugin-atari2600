@@ -73,6 +73,8 @@ static uint8_t pfr[3];
 static uint32_t coll;           // 15 pairs
 static uint32_t dump_t;         // when the paddles' capacitors were let go
 static bool dumped, latched;
+a26_pot_t a26_pot[4];
+static a26_pot_t pot_now[4];
 static uint8_t latch[2];
 
 #define T_NOW (a26_cyc * 3)                 // a write lands at its cycle's end
@@ -635,6 +637,9 @@ HOT void a26_tia_write(unsigned r, uint8_t v) {
     case 0x00: vsync_write(v); break;
     case 0x01:
         if (v & 0x80) {
+            for (int n = 0; n < 4 && !dumped; n++)
+                if (pot_now[n].empty | pot_now[n].full) a26_pot[n] = pot_now[n];
+            memset(pot_now, 0, sizeof pot_now);
             dumped = true;
         } else if (dumped) {
             dumped = false;
@@ -787,14 +792,21 @@ HOT void a26_tia_write(unsigned r, uint8_t v) {
 }
 
 bool a26_keypad_down(int port, int col);
-void a26_count_pot(bool charging);
+void a26_count_pot(int n, bool charging);
 
 static uint8_t pot(int n) {
     const int port = n >> 1;
     if (a26_in.ctl[port] == A26_KEYPAD) return a26_keypad_down(port, n & 1) ? 0 : 0x80;
     if (dumped || a26_in.ctl[port] != A26_PADDLES) return 0;
     // the pot fills its capacitor: about a line and a half for each of 255 steps
-    return T_NOW - dump_t >= (uint32_t)a26_in.paddle[n] * 340u ? 0x80 : 0;
+    const uint32_t t = T_NOW - dump_t;
+    const bool full = t >= ((uint32_t)a26_in.paddle[n] << 8 | a26_in.paddle_fine[n]) * 340u >> 8;
+    a26_pot_t *const s = &pot_now[n];
+    if (!(s->empty | s->full)) s->first = t;
+    s->last = t;
+    if (full) s->full++;
+    else s->empty++;
+    return full ? 0x80 : 0;
 }
 
 HOT uint8_t a26_tia_read(unsigned r) {
@@ -807,7 +819,7 @@ HOT uint8_t a26_tia_read(unsigned r) {
         v = (uint8_t)((coll & pairs[r][0] ? 0x80 : 0) | (coll & pairs[r][1] ? 0x40 : 0));
     } else if (r < 14) {
         if (r < 12) {
-            a26_count_pot(!dumped && dump_t && t - dump_t < 228u * 450);
+            a26_count_pot((int)r - 8, !dumped && dump_t && t - dump_t < 228u * 450);
             v = pot((int)r - 8);
         } else {
             const int p = (int)r - 12;
@@ -844,6 +856,8 @@ void a26_tia_reset(void) {
     pf_x = done_x = 0;
     coll = 0;
     dumped = latched = false;
+    memset(a26_pot, 0, sizeof a26_pot);
+    memset(pot_now, 0, sizeof pot_now);
     dump_t = 0;
     latch[0] = latch[1] = 0x80;
     memset(a26_aud, 0, sizeof a26_aud);
