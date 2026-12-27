@@ -787,7 +787,7 @@ HOT void a26_tia_write(unsigned r, uint8_t v) {
 }
 
 bool a26_keypad_down(int port, int col);
-void a26_count_read(unsigned r);
+void a26_count_pot(bool charging);
 
 static uint8_t pot(int n) {
     const int port = n >> 1;
@@ -806,8 +806,8 @@ HOT uint8_t a26_tia_read(unsigned r) {
         static const uint16_t pairs[8][2] = {{2048, 4096}, {8192, 16384}, {4, 8}, {16, 32}, {64, 128}, {256, 512}, {1024, 0}, {1, 2}};
         v = (uint8_t)((coll & pairs[r][0] ? 0x80 : 0) | (coll & pairs[r][1] ? 0x40 : 0));
     } else if (r < 14) {
-        a26_count_read(r);
         if (r < 12) {
+            a26_count_pot(!dumped && dump_t && t - dump_t < 228u * 450);
             v = pot((int)r - 8);
         } else {
             const int p = (int)r - 12;

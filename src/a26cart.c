@@ -538,6 +538,7 @@ static HOT void snoop_ar(uint16_t a, uint8_t v) {
 
 // ---- the start --------------------------------------------------------------------------
 void a26_cpu_reset(void);
+void a26_known_ctl(uint32_t crc);
 
 void a26_power(void) {
     a26_snoop = NULL;
@@ -601,6 +602,8 @@ void a26_power(void) {
     case A26_AR: ar_reset(); break;
     default: break;
     }
+    const bool one = a26_cart.type == A26_32IN1;           // (the game on now)
+    a26_known_ctl(one ? a26_crc32(rom + (uint32_t)((next_game + 31) & 31) * 0x800, 0x800) : rom_size <= 0x1000 ? a26_crc32(rom, rom_size) : 0);
     a26_tia_reset();
     a26_cpu_reset();
     a26_hooks = a26_stack || a26_snoop || a26_low_write;

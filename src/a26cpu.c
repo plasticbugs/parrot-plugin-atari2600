@@ -34,7 +34,8 @@ static struct {
     uint8_t shift;              // its divider's log2
     bool irq_clear;             // the interrupt flag was cleared since it ran out
 } riot;
-static struct { uint32_t pot, fire, swa_out, frames; } reads;     // how the game reads its ports
+static struct { uint32_t pot, timed, swa_out, frames; } reads;    // how the game reads its ports
+static int8_t known = -1;               // what a game that's hard to tell uses, an a26_ctl_t
 
 static uint8_t port_a(void) {
     uint8_t v = 0xff;
@@ -150,16 +151,38 @@ bool a26_keypad_down(int port, int col) {
     return false;
 }
 
-void a26_count_read(unsigned r) {
-    if (r < 12) reads.pot++;
-    else reads.fire++;
+void a26_count_pot(bool charging) {
+    reads.pot++;
+    reads.timed += charging;
+}
+
+// Games whose reads say something else than what they are played with: some
+// ask for the paddle only a few times a frame, some read the paddles' ports
+// for no reason. (The CRC-32 of the game's 2 or 4 KB.
+// Found by running each with the paddle, and the stick, held both ways.)
+void a26_known_ctl(uint32_t crc) {
+    static const struct { uint32_t crc; uint8_t ctl; } games[] = {
+        {0x420b8248, A26_PADDLES},                          // Casino
+        {0x8c4d1587, A26_PADDLES},                          // Canyon Bomber
+        {0x5f6c32c3, A26_PADDLES}, {0x775463a9, A26_PADDLES},   // Steeplechase
+        {0xa2a42bec, A26_PADDLES},                          // Tac-Scan
+        {0x35f80a22, A26_STICK}, {0x5cc5c3d1, A26_STICK}, {0x01fae566, A26_STICK},  // Skiing
+        {0x9e38a7b9, A26_STICK}, {0x1ca034ca, A26_STICK},   // Dolphin, Tuby Bird
+        {0xce7268b3, A26_STICK}, {0x3b0ffd89, A26_STICK},   // Space Canyon, Space Cavern
+        {0x360cd741, A26_DRIVING},                          // Indy 500
+    };
+    known = -1;
+    for (unsigned i = 0; i < sizeof games / sizeof games[0]; i++)
+        if (games[i].crc == crc) known = (int8_t)games[i].ctl;
 }
 
 a26_ctl_t a26_guess_ctl(void) {
+    if (known >= 0) return (a26_ctl_t)known;
     if (reads.frames < 8) return A26_STICK;
     if (riot.swacnt & 0xf0 && reads.swa_out && reads.pot) return A26_KEYPAD;
-    // paddles are timed: the game asks again and again how far the pot has got
-    if (reads.pot > 24 * reads.frames) return A26_PADDLES;
+    // paddles are timed: the game empties the capacitors, lets go, and asks
+    // again and again how far the pot has filled them
+    if (reads.timed > 24 * reads.frames) return A26_PADDLES;
     return A26_STICK;
 }
 
