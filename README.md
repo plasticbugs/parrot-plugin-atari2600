@@ -6,6 +6,7 @@ Plays Atari 2600 games on the ColecoVision. Press A on an `.a26` or `.bin` file 
 
 - Stick and either fire button: the 2600 joystick.
 - Keypad 1 or #: Reset, which starts a game. 2 or \*: Select.
+- Keypad 3: the colors. Auto is best for most games. If something is still hard to see, the other two shift every color a little.
 - Keypad 4: color or black and white. 5 and 6: the left and right difficulty switches. Both start at B.
 - Keypad 7: what's plugged in. It goes through auto, joystick, paddles, keypads and driving. Auto picks by what the game reads.
 - Keypad 8: turn the 2600 off and on. A 32 in 1 cart goes to its next game.

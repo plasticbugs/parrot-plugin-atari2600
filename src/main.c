@@ -162,7 +162,12 @@ static void controls(void) {
     } else {
         if (in.key == 1 || in.key == CVIN_HASH) console |= A26_RESET;
         if (in.key == 2 || in.key == CVIN_STAR) console |= A26_SELECT;
-        if (pressed == 4) {
+        if (pressed == 3) {
+            static const char *const names[] = {"  COLORS: AUTO", "  COLORS: SHIFTED ONE WAY", "  COLORS: SHIFTED THE OTHER WAY"};
+            const int set = (a26cv_colour_set() + 1) % 3;
+            a26cv_set_colours(set);
+            a26cv_banner(names[set]);
+        } else if (pressed == 4) {
             switches ^= A26_COLOUR;
             a26cv_banner(switches & A26_COLOUR ? "  COLOR" : "  BLACK AND WHITE");
         } else if (pressed == 5) {

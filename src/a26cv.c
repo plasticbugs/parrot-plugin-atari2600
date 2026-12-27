@@ -21,6 +21,13 @@ bool a26cv_pal, a26cv_steady = true;
 static a26snd_t snd;
 static arc_heal_t heal;
 static bool quiet;
+// (for what's done now and then: small)
+#if defined(__GNUC__) && !defined(__clang__)
+#define COLD __attribute__((noinline, optimize("Os")))
+#else
+#define COLD __attribute__((noinline))
+#endif
+static bool all_again;                  // the next picture is made whole
 
 // ---- colours ----------------------------------------------------------------------------
 uint32_t a26cv_rgb(unsigned c, bool pal) {
@@ -35,50 +42,123 @@ uint32_t a26cv_rgb(unsigned c, bool pal) {
 // was clearly brighter than its background no brighter. So each background
 // has a map of its own, in which a colour clearly unlike the background's
 // is another one too, and one clearly brighter (or darker) stays so.
+//
+// Two more colours over that background can still come out the same, and a
+// sprite is lost on the playfield. Which ones meet is only known once the
+// game shows them, so the picture is watched (colours_watch), and when a
+// sprite has been seen beside something it can't be told from, one of the two
+// gets another colour. It keeps it: a colour changes once, not to and fro.
 static uint8_t map[128][64];            // (two to a byte)
 #define MAP(m, c) ((m)[(c) >> 1] >> (((c) & 1) << 2) & 15)
+static void map_set(unsigned b, unsigned c, unsigned t) {
+    uint8_t *const m = &map[b][c >> 1];
+    *m = (uint8_t)(c & 1 ? (*m & 0x0f) | t << 4 : (*m & 0xf0) | t);
+}
 
 static int bright(uint32_t c) { return (int)((c >> 16) * 77 + (c >> 8 & 255) * 151 + (c & 255) * 28) >> 8; }
 static int far2(uint32_t a, uint32_t b) {
     const int r = (int)(a >> 16) - (int)(b >> 16), g = (int)(a >> 8 & 255) - (int)(b >> 8 & 255), l = (int)(a & 255) - (int)(b & 255);
     return 3 * r * r + 5 * g * g + 2 * l * l;
 }
-// the nearest that is `by` brighter than TMS9918 colour ref (or darker), 0 if none
-static uint8_t other(uint32_t rgb, int ref, int by, bool up) {
+static int root(int n) {
+    int r = 0;
+    for (int b = 256; b; b >>= 1)
+        if ((r + b) * (r + b) <= n) r += b;
+    return r;
+}
+// How unlike rgb TMS9918 colour k looks. The hue counts more than how
+// strong or how bright it is: a grey becomes a grey, and a dark green a green.
+static COLD int unlike(uint32_t rgb, int k) {
+    const uint32_t t = arc_tms_rgb[k];
+    const int y = bright(rgb), ty = bright(t);
+    const int u = 9 * ((int)(rgb & 255) - y) / 16, v = 23 * ((int)(rgb >> 16) - y) / 32;
+    const int tu = 9 * ((int)(t & 255) - ty) / 16, tv = 23 * ((int)(t >> 16) - ty) / 32;
+    const int m = root(u * u + v * v), tm = root(tu * tu + tv * tv);
+    int h;
+    if (m < 8) h = 8 * tm * tm;                             // a grey
+    else if (tm < 8) h = 5 * m * m / 2;
+    else h = (m * tm - (u * tu + v * tv)) * 128 / (m * tm) * (127 * (m < 25 ? m : 25) / 25) + (m - tm) * (m - tm) / 7;
+    return (y - ty) * (y - ty) * 5 / 8 + h;
+}
+// the most alike (alike[]: unlike() for each) that is `by` brighter than
+// TMS9918 colour ref, or darker, 0 if none
+static COLD uint8_t other(const int alike[16], int ref, int by, bool up) {
     int best = 0, d = 0x7fffffff;
     for (int k = 1; k < 16; k++) {
         const int b = bright(arc_tms_rgb[k]) - bright(arc_tms_rgb[ref]);
         if (k == ref || (up ? b < by : -b < by)) continue;
-        const int e = far2(arc_tms_rgb[k], rgb);
-        if (e < d) d = e, best = k;
+        if (alike[k] < d) d = alike[k], best = k;
     }
     return (uint8_t)best;
 }
 
-static void colours(bool pal) {
+// (set 0: the game's colours. 1 and 2: its hues one step round the TV's tint
+// knob, one way and the other, for when two are still too alike)
+static int set;
+static uint32_t colour_of(unsigned c) {
+    const int hue = (int)(c >> 3), step = a26cv_pal ? 2 : 1, first = a26cv_pal ? 2 : 1, n = a26cv_pal ? 12 : 15;
+    if (set && hue >= first && hue < first + n) c = (unsigned)(first + (hue - first + (set == 1 ? step : n - step)) % n) << 3 | (c & 7);
+    return a26cv_rgb(c, a26cv_pal);
+}
+
+static struct { uint8_t bk, a, b, n; } meet[16];            // sprites that can't be told from what's beside them
+static struct { uint8_t bk, c; } moved[128];                // colours that have their second one, or can't have any
+static uint8_t moved_at;
+static uint8_t watch_at;
+
+static COLD void colours(void) {
     uint8_t near[128];
-    uint32_t rgb[128];
+    memset(meet, 0, sizeof meet);
+    memset(moved, 0, sizeof moved);
+    for (unsigned c = 0; c < 128; c++) near[c] = (c & 7) == 0 ? 1 : arc_nearest(colour_of(c), 0);
     for (unsigned c = 0; c < 128; c++) {
-        rgb[c] = a26cv_rgb(c, pal);
-        near[c] = (c & 7) == 0 ? 1 : arc_nearest(rgb[c], 0);
-    }
-    for (unsigned b = 0; b < 128; b++)
-        for (unsigned c = 0; c < 128; c++) {
-            uint8_t t = near[c];
-            const int d = bright(rgb[c]) - bright(rgb[b]), e = bright(arc_tms_rgb[t]) - bright(arc_tms_rgb[near[b]]);
+        const uint32_t cc = colour_of(c);
+        int alike[16];
+        for (int k = 1; k < 16; k++) alike[k] = unlike(cc, k);
+        for (unsigned b = 0; b < 128; b++) {
+            const uint32_t cb = colour_of(b);
+            const uint8_t t = near[c];
+            const int d = bright(cc) - bright(cb), e = bright(arc_tms_rgb[t]) - bright(arc_tms_rgb[near[b]]);
             const bool up = d > 0;
             uint8_t o = 0;
             if (d > 48 || d < -48) {
-                if ((up ? e : -e) < 35) o = other(rgb[c], near[b], 35, up);
-            } else if (t == near[b] && far2(rgb[b], rgb[c]) > 10 * 40 * 40) {
-                o = other(rgb[c], near[b], 1, up);
+                if ((up ? e : -e) < 35) o = other(alike, near[b], 35, up);
+            } else if (t == near[b] && far2(cb, cc) > 10 * 40 * 40) {
+                o = other(alike, near[b], 1, up);
             }
-            const uint8_t v = o ? o : t;
-            map[b][c >> 1] = c & 1 ? (uint8_t)(map[b][c >> 1] | v << 4) : v;
+            map_set(b, c, o ? o : t);
         }
+    }
 }
+void a26cv_set_colours(int s) {
+    set = s;
+    colours();
+    all_again = true;
+}
+int a26cv_colour_set(void) { return set; }
 uint8_t a26cv_colour(unsigned c, unsigned bk) { return MAP(map[bk & 127], c & 127); }
 
+// to the eye, in the game (something on the background needs less than two
+// things side by side)
+static COLD bool differ(unsigned a, unsigned b, unsigned bk) {
+    const uint32_t p = colour_of(a), q = colour_of(b);
+    int d = 0;
+    for (int s = 0; s < 24; s += 8) {
+        const int e = (int)(p >> s & 255) - (int)(q >> s & 255);
+        d += e < 0 ? -e : e;
+    }
+    return d >= (a == bk || b == bk ? 60 : 90);
+}
+static COLD bool has_moved(unsigned bk, unsigned c) {
+    for (unsigned i = 0; i < 128; i++)
+        if (moved[i].bk == (bk | 128) && moved[i].c == c) return true;
+    return false;
+}
+static COLD void has_moved_now(unsigned bk, unsigned c) {
+    moved[moved_at].bk = (uint8_t)(bk | 128);
+    moved[moved_at].c = (uint8_t)c;
+    moved_at = (moved_at + 1) & 127;
+}
 // ---- sprites that flicker ---------------------------------------------------------------
 // The 2600 has two players, so games show more by drawing them in turns,
 // every 2nd, 3rd or 4th frame, and the TV's glow and the eye join them up.
@@ -207,7 +287,6 @@ static int look_lines;
 static int row_src[ARC_H];              // each row's line, -1 none
 static uint8_t row_pair[ARC_H];
 static int win0, winn;
-static bool all_again;
 static uint8_t __attribute__((aligned(4))) shown[ARC_H][A26_W];     // what each row was made from
 static uint8_t shown_bk[ARC_H];
 
@@ -217,7 +296,7 @@ static void join(span_t *s, span_t t) {
 }
 static int within(int v, int a, int b) { return v > b ? b : v < a ? a : v; }
 
-static void window_set(int a, int m) {
+static COLD void window_set(int a, int m) {
     if (m < ARC_H) m = ARC_H;
     if (a + m > A26_LINES) a = A26_LINES - m;
     if (a < 0) a = 0;
@@ -250,7 +329,7 @@ static void window_set(int a, int m) {
 }
 
 // all the height there is, up to `most` lines of it, with s in the middle if it's more
-static void window_whole(span_t s) {
+static COLD void window_whole(span_t s) {
     const int most = a26cv_pal ? 280 : 240;
     span_t w = area;
     if (w.b - w.a > most) {
@@ -263,7 +342,7 @@ static void window_whole(span_t s) {
     window_set(w.a, w.b - w.a);
 }
 
-static void window_look(void) {
+static COLD void window_look(void) {
     const int n = a26_lines < TOP + KEPT ? a26_lines : TOP + KEPT;
     span_t busy = nothing, off = nothing;
     for (int y = 3; y < a26_lines && y < A26_LINES; y++) {
@@ -311,12 +390,12 @@ static void window_look(void) {
             window_set(within(area.b - ARC_H, used.b - ARC_H, used.a), ARC_H);
         }
     }
-    static int since;                                       // a tall title, and a game that isn't: once
+    static int since;                                       // a tall title, and a game that isn't: once, early
     if (age < 130) since = age;
     if (age - since >= 480) {
         since = age;
         small = recent.b > recent.a && recent.b - recent.a <= ARC_H ? small + 1 : 0;
-        if (winn > ARC_H && !shrunk && small >= 2) {
+        if (winn > ARC_H && !shrunk && small >= 2 && age < 2400) {
             shrunk = true;
             used = recent;
             window_set(within((area.a + area.b - ARC_H) / 2, used.b - ARC_H, used.a), ARC_H);
@@ -346,6 +425,102 @@ HOT static void merge(const uint8_t *a, const uint8_t *u, const uint8_t *v, cons
                 out[k + j] = p == q || p != a[k + j] || q == b[k + j] ? p : q;
             }
         else memcpy(out + k, &x, 4);
+    }
+}
+
+// Sprite colour a and colour b, over background bk, are one on the console: one
+// of them gets the colour most like it that nothing beside it has.
+static COLD void part(unsigned bk, unsigned a, unsigned b) {
+    // the colours beside each, a bit a colour: over bk, and where it is the background itself
+    uint32_t by[2][2][4] = {{{0}}};
+    int many[2] = {0, 0};
+    const unsigned pair[2] = {a, b};
+    uint8_t *const m = map[bk];
+    for (int r = 0; r < ARC_H; r++) {
+        const int y = row_src[r];
+        if (y < TOP || y >= TOP + KEPT) continue;
+        const unsigned here = a26_line_bk[y];
+        if (here != bk && here != a && here != b) continue;
+        const uint8_t *p = a26cv_px + (y - TOP) * A26_W;
+        for (int x = 9; x < A26_W; x++) {
+            const unsigned c = p[x] & 127, e = p[x - 1] & 127;
+            for (int i = 0; i < 2; i++) {
+                if (here != bk && here != pair[i]) continue;
+                uint32_t *const o = by[i][here != bk];
+                if (c == pair[i]) many[i]++, o[e >> 5] |= 1u << (e & 31);
+                if (e == pair[i]) o[c >> 5] |= 1u << (c & 31);
+            }
+        }
+    }
+    int least = 60000, who = -1, to = 0;
+    for (int i = 0; i < 2; i++) {
+        const unsigned c = pair[i];
+        const uint32_t rgb = colour_of(c);
+        if (c == bk || has_moved(bk, c) || bright(rgb) < 12) continue;  // (black stays black)
+        const int was = MAP(m, c), at = MAP(m, bk);
+        const int d = bright(rgb) - bright(colour_of(bk));
+        for (int k = 1; k < 16; k++) {
+            if (k == was || (k == at && differ(c, bk, bk)) || unlike(rgb, k) > unlike(rgb, was) + 18000) continue;
+            int e = unlike(rgb, k) - unlike(rgb, was) / 2 + (many[i] < 20000 ? many[i] : 20000);
+            const int t = bright(arc_tms_rgb[k]) - bright(arc_tms_rgb[at]);
+            if ((d > 48 && t < 20) || (d < -48 && t > -20)) e += 12000;
+            for (unsigned q = 0; q < 128; q++)
+                if (q != c && (((by[i][0][q >> 5] >> (q & 31) & 1) && q != bk && MAP(m, q) == k && differ(c, q, bk)) ||
+                               ((by[i][1][q >> 5] >> (q & 31) & 1) && MAP(map[c], q) == k && differ(c, q, c)))) e += 30000;
+            if (e < least) least = e, who = i, to = k;
+        }
+    }
+    if (who < 0) {                                          // nothing to be done
+        has_moved_now(bk, a);
+        has_moved_now(bk, b);
+        return;
+    }
+    const unsigned c = pair[who];
+    const uint8_t was = MAP(m, c);
+    has_moved_now(bk, c);
+    for (unsigned q = 0; q < 128; q++) {                    // over the other backgrounds too, so a sprite has one colour
+        if (q != bk && (MAP(map[q], c) != was || MAP(map[q], q) == to || has_moved(q, c))) continue;
+        map_set(q, c, (unsigned)to);
+        for (int r = 0; r < ARC_H; r++)
+            if (row_src[r] >= 0 && row_src[r] < A26_LINES && a26_line_bk[row_src[r]] == q) shown_bk[r] = 255;
+    }
+}
+
+// an eighth of the picture's lines, looked at for sprites that can't be told
+// from what's beside them
+static __attribute__((noinline)) void colours_watch(void) {
+    watch_at = (watch_at + 1) & 7;
+    for (int r = watch_at; r < ARC_H; r += 8) {
+        const int y = row_src[r];
+        if (y < TOP || y >= TOP + KEPT || !a26_line_obj[y]) continue;
+        const uint32_t *p = (const uint32_t *)(const void *)(a26cv_px + (y - TOP) * A26_W);
+        const unsigned bk = a26_line_bk[y];
+        const uint8_t *const m = map[bk];
+        for (int i = 3; i < A26_W / 4; i++) {
+            const uint32_t w = p[i], q = w << 8 | p[i - 1] >> 24;
+            if (!((w ^ q) & 0x7f7f7f7fu) || !((w | q) & 0x80808080u)) continue;
+            for (int s = 0; s < 32; s += 8) {
+                unsigned a = w >> s & 255, b = q >> s & 255;
+                if (!((a ^ b) & 127) || !((a | b) & 128)) continue;
+                a &= 127, b &= 127;
+                if (MAP(m, a) != MAP(m, b)) continue;
+                if (a > b) { const unsigned t = a; a = b; b = t; }
+                if (!differ(a, b, bk)) continue;
+                int k = 0;
+                for (int j = 0; j < 16; j++) {
+                    if (meet[j].n && meet[j].bk == bk && meet[j].a == a && meet[j].b == b) { k = j; break; }
+                    if (meet[j].n < meet[k].n) k = j;
+                }
+                if (!meet[k].n || meet[k].bk != bk || meet[k].a != a || meet[k].b != b) {
+                    if ((a == bk || has_moved(bk, a)) && (b == bk || has_moved(bk, b))) continue;
+                    meet[k].bk = (uint8_t)bk, meet[k].a = (uint8_t)a, meet[k].b = (uint8_t)b, meet[k].n = 0;
+                }
+                if (++meet[k].n < 24) continue;
+                meet[k].n = 0;
+                part(bk, a, b);
+                return;                                     // (one at a time)
+            }
+        }
     }
 }
 
@@ -391,10 +566,11 @@ HOT void a26cv_picture(void) {
     if (pal == a26cv_pal) pal_for = 0;
     else if (++pal_for >= 8) {
         a26cv_pal = pal;
-        colours(pal);
+        colours();
         all_again = true;
     }
     if (banner_left && (banner_left -= banner_left > A26CV_EVERY ? A26CV_EVERY : banner_left) == 0) all_again = true;
+    if (age > 60) colours_watch();
     for (int r = 0; r < ARC_H; r++) {
         if (banner_left && r >= 184) break;                 // the message's row
         const int y = row_src[r];
@@ -484,7 +660,6 @@ void a26cv_init(void) {
     a26snd_init(&snd);
     held_init();
     a26cv_pal = false;
-    colours(false);
 }
 
 void a26cv_start(void) {
@@ -496,6 +671,7 @@ void a26cv_start(void) {
     for (int r = 0; r < ARC_H; r++) row_src[r] = -1;
     all_again = true;
     quiet = false;
+    colours();
 }
 
 void a26cv_clear(void) {
