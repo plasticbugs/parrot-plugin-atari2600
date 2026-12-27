@@ -42,7 +42,7 @@ void a26cv_banner(const char *s);    // on the bottom row over the game, for a s
 
 uint32_t a26cv_rgb(unsigned c, bool pal);           // a 2600 colour (0-127) as 0xRRGGBB
 uint8_t a26cv_colour(unsigned c, unsigned bk);      // its TMS9918 colour on background bk
-// the lines shown now: the first, and how many (192 or fewer: one for one)
+// the lines shown now: the first, and how many (192: one for one. More: some become one)
 void a26cv_window(int *first, int *n);
 // a line's 160 colours as they're shown, flicker held still (to: 160 bytes, 4-byte aligned)
 void a26cv_line(int y, uint8_t *to);

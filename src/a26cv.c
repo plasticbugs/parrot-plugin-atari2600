@@ -183,73 +183,58 @@ HOT static const uint8_t *line_of(int y, uint8_t *to) {
 }
 
 // ---- the lines shown --------------------------------------------------------------------
-// The games choose how many lines they draw and where. The window is the
-// lines with something on them, and for the first seconds it follows them.
-// After that it only grows, so that the picture doesn't jump. 192 lines or
-// fewer are shown one for one in the middle. With more, plain ones at the
-// top and bottom go first. If that isn't enough, some pairs of lines become
-// one, by lib/scalen's rule, which keeps strokes a line thin.
-static int full0, full1, busy0, busy1;  // the lines that aren't black, and those with more than one colour
+// The games choose how many lines they draw and where. 192 lines of them are
+// shown one for one, and once the game has been on for two seconds they stay
+// where they are: a line appears at the top or bottom in the row that was
+// always its own. Where they start comes from VBLANK, which a game turns off
+// for the same lines in every frame, whatever is on them, moved if what's
+// drawn wouldn't fit.
+// Something drawn outside them later (and still there three looks on, so no
+// frame gone wrong) moves them, once, as far as they go with all that was
+// seen before still in. If it can't all be in 192 lines, the whole height
+// the game uses is shown from then on, and some pairs of lines become one, by
+// lib/scalen's rule, which keeps strokes a line thin. So a game's picture can
+// move two or three times in its life, not each time something new is seen.
+typedef struct { int a, b; } span_t;    // lines a to b - 1 (none: a > b)
+static const span_t nothing = {A26_LINES, 0};
+static span_t area;                     // VBLANK is off: the first and last line
+static span_t used, recent;             // more than one colour has been on them: ever, and in these 8 seconds
 static int age;                         // frames since the start
+static int off_top, off_bottom;         // looks in a row that found something outside
+static bool shrunk;                     // it has gone back to 192 lines once
+static int small;                       // times in a row 192 lines would have done
+static int look_lines;
 static int row_src[ARC_H];              // each row's line, -1 none
 static uint8_t row_pair[ARC_H];
 static int win0, winn;
 static bool all_again;
-static uint8_t shown[ARC_H][A26_W];     // what each row was made from
+static uint8_t __attribute__((aligned(4))) shown[ARC_H][A26_W];     // what each row was made from
 static uint8_t shown_bk[ARC_H];
 
-static void window_reset(void) {
-    full0 = busy0 = A26_LINES;
-    full1 = busy1 = 0;
+static void join(span_t *s, span_t t) {
+    if (t.a < s->a) s->a = t.a;
+    if (t.b > s->b) s->b = t.b;
 }
+static int within(int v, int a, int b) { return v > b ? b : v < a ? a : v; }
 
-static void window_look(void) {
-    const int n = a26_lines < TOP + KEPT ? a26_lines : TOP + KEPT;
-    const int f0 = full0, f1 = full1, b0 = busy0, b1 = busy1;
-    for (int y = TOP; y < n; y++) {
-        if (a26_blank[y] || (y >= busy0 && y < busy1)) continue;
-        const uint32_t *p = (const uint32_t *)(const void *)(a26cv_px + (y - TOP) * A26_W);
-        uint32_t w = p[4] & 0x7f7f7f7fu, d = w ^ (w & 0x7f) * 0x01010101u;
-        for (int i = 5; i < A26_W / 4; i++) d |= (p[i] ^ w) & 0x7f7f7f7fu;      // (not the first 8 pixels: a late HMOVE's black)
-        if (d) {
-            if (y < busy0) busy0 = y;
-            if (y >= busy1) busy1 = y + 1;
-        } else if (!w) {
-            continue;
-        }
-        if (y < full0) full0 = y;
-        if (y >= full1) full1 = y + 1;
-    }
-    if (winn && age > 480 && f0 == full0 && f1 == full1 && b0 == busy0 && b1 == busy1) return;
-    if (full1 <= full0) return;
-    const int most = a26cv_pal ? 280 : 240;
-    int a = full0, m = full1 - full0;
-    if (m > ARC_H) {
-        if (busy1 - busy0 <= ARC_H) {                       // plain lines at the edges go
-            a = busy1 > busy0 ? (busy0 + busy1) / 2 - ARC_H / 2 : a;
-            if (a > full1 - ARC_H) a = full1 - ARC_H;
-            if (a < full0) a = full0;
-            m = ARC_H;
-        } else {
-            a = busy0;
-            m = busy1 - busy0;
-            if (m > most) m = most;
-        }
-    }
-    if (winn && a == win0 && m == winn && (m <= ARC_H || age > 480)) return;
+static void window_set(int a, int m) {
+    if (m < ARC_H) m = ARC_H;
+    if (a + m > A26_LINES) a = A26_LINES - m;
+    if (a < 0) a = 0;
+    if (a == win0 && m == winn) return;
     win0 = a;
     winn = m;
-    for (int r = 0; r < ARC_H; r++) row_src[r] = -1, row_pair[r] = 0;
     // the pairs that become one: one in each of m - 192 equal parts, the two
     // lines most alike there
-    const int pairs = m > ARC_H ? m - ARC_H : 0;
-    int y = a, pair = 0;
-    for (int r = pairs ? 0 : (ARC_H - m) / 2; r < ARC_H && y < a + m; r++) {
-        static int at;
+    const int pairs = m - ARC_H;
+    int y = a, pair = 0, at = 0;
+    for (int r = 0; r < ARC_H; r++) {
         if (pair < pairs && y == a + pair * m / pairs) {
             const int end = a + (pair + 1) * m / pairs - 1;
             int least = 1000;
+            at = y;
             for (int q = y; q < end; q++) {
+                if (q < TOP || q + 1 >= TOP + KEPT) continue;
                 const uint32_t *p = (const uint32_t *)(const void *)(a26cv_px + (q - TOP) * A26_W);
                 int n1 = 0;
                 for (int i = 0; i < A26_W / 4; i++) n1 += p[i] != p[i + A26_W / 4];
@@ -259,14 +244,93 @@ static void window_look(void) {
             pair++;
         }
         row_src[r] = y;
-        row_pair[r] = pairs && y == at;
+        row_pair[r] = pairs && pair && y == at;
         y += row_pair[r] ? 2 : 1;
+    }
+}
+
+// all the height there is, up to `most` lines of it, with s in the middle if it's more
+static void window_whole(span_t s) {
+    const int most = a26cv_pal ? 280 : 240;
+    span_t w = area;
+    if (w.b - w.a > most) {
+        w = s;
+        const int more = most - (w.b - w.a);
+        if (more > 0) w.a = within(w.a - more / 2, area.a, area.b - most), w.b = w.a + most;
+    }
+    join(&w, s);
+    if (w.b - w.a > most) w.a = (w.a + w.b - most) / 2, w.b = w.a + most;
+    window_set(w.a, w.b - w.a);
+}
+
+static void window_look(void) {
+    const int n = a26_lines < TOP + KEPT ? a26_lines : TOP + KEPT;
+    span_t busy = nothing, off = nothing;
+    for (int y = 3; y < a26_lines && y < A26_LINES; y++) {
+        if (a26_blank[y]) continue;
+        if (y < off.a) off.a = y;
+        off.b = y + 1;
+        if (y < TOP || y >= n || (y >= busy.a && y < recent.b && y >= recent.a && y < used.b)) continue;
+        const uint32_t *p = (const uint32_t *)(const void *)(a26cv_px + (y - TOP) * A26_W);
+        const uint32_t w = p[4] & 0x7f7f7f7fu;
+        uint32_t d = w ^ (w & 0x7f) * 0x01010101u;
+        for (int i = 5; i < A26_W / 4; i++) d |= (p[i] ^ w) & 0x7f7f7f7fu;      // (not the first 8 pixels: a late HMOVE's black)
+        if (!d) continue;
+        if (y < busy.a) busy.a = y;
+        busy.b = y + 1;
+    }
+    const bool steady = a26_lines - look_lines < 3 && look_lines - a26_lines < 3;
+    look_lines = a26_lines;
+    if (off.b <= off.a || !steady) return;
+    if (age <= 112 || !winn) {                              // the start: any place, what the last few looks found
+        // (a game that never turns VBLANK on, or hardly: where most games' lines are)
+        const int c = a26_lines / 2 + 6, most = a26cv_pal ? 280 : 236;
+        area = off.b - off.a > most ? (span_t){c - most / 2 < 3 ? 3 : c - most / 2, c + most / 2} : off;
+        if (age <= 88) used = nothing;
+        if (busy.b > busy.a) join(&used, busy);
+        recent = used;
+        if (used.b - used.a > ARC_H) window_set(used.a, within(used.b - used.a, ARC_H, a26cv_pal ? 280 : 240));
+        else window_set(within((area.a + area.b - ARC_H) / 2, used.b - ARC_H, used.a), ARC_H);
+        return;
+    }
+    if (busy.b <= busy.a) return;
+    off_top = busy.a < win0 ? off_top + 1 : 0;
+    off_bottom = busy.b > win0 + winn ? off_bottom + 1 : 0;
+    span_t in = busy;                                       // (what's outside counts when it has lasted)
+    if (off_top < 3 && in.a < win0) in.a = win0;
+    if (off_bottom < 3 && in.b > win0 + winn) in.b = win0 + winn;
+    join(&used, in);
+    join(&recent, in);
+    if (in.a < win0 || in.b > win0 + winn) {
+        off_top = off_bottom = 0;
+        if (used.b - used.a > ARC_H) {
+            if (winn < (a26cv_pal ? 280 : 240)) window_whole(used);
+        } else if (used.a < win0) {
+            window_set(within(area.a, used.b - ARC_H, used.a), ARC_H);
+        } else {
+            window_set(within(area.b - ARC_H, used.b - ARC_H, used.a), ARC_H);
+        }
+    }
+    static int since;                                       // a tall title, and a game that isn't: once
+    if (age < 130) since = age;
+    if (age - since >= 480) {
+        since = age;
+        small = recent.b > recent.a && recent.b - recent.a <= ARC_H ? small + 1 : 0;
+        if (winn > ARC_H && !shrunk && small >= 2) {
+            shrunk = true;
+            used = recent;
+            window_set(within((area.a + area.b - ARC_H) / 2, used.b - ARC_H, used.a), ARC_H);
+        }
+        recent = nothing;
     }
 }
 void a26cv_window(int *first, int *n) { *first = win0, *n = winn; }
 void a26cv_line(int y, uint8_t *to) {
     if (y < TOP || y >= TOP + KEPT) memset(to, 0, A26_W);
-    else line_of(y, to);
+    else {
+        line_of(y, to);
+        for (int x = 0; x < A26_W; x++) to[x] &= 127;
+    }
 }
 
 // ---- the picture ------------------------------------------------------------------------
@@ -292,9 +356,7 @@ HOT void a26cv_picture(void) {
     static const uint8_t none[A26_W];
     int have[4] = {-1, -1, -1, -1};
     age += A26CV_EVERY;
-    // (its extent is taken again in the first seconds, as the title goes and the game comes)
-    if (age == 30 || age == 90 || age == 240 || age == 480) window_reset();
-    if (age < 480 ? !winn || (age & 31) == 28 : (age & 7) == 0) window_look();
+    if (!winn || (age & (age < 80 ? 31 : 7)) == 0) window_look();
     // PAL: 50 frames a second of 312 lines, and other colours
     static int pal_for;
     const bool pal = a26_lines >= 290;
@@ -386,8 +448,8 @@ void a26cv_start(void) {
     memset(a26cv_px, 0, sizeof a26cv_px);
     memset(hist, 0, sizeof hist);
     memset(hist_any, 0, sizeof hist_any);
-    window_reset();
-    winn = age = banner_left = 0;
+    winn = age = banner_left = off_top = off_bottom = look_lines = small = 0;
+    shrunk = false;
     for (int r = 0; r < ARC_H; r++) row_src[r] = -1;
     all_again = true;
     quiet = false;
