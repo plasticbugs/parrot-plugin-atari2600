@@ -19,6 +19,11 @@ ${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sani
     -I"$kit/src" "$kit/test/a26/paddle.c" "$kit/src/a26paddle.c" -o "$out/paddle"
 [ "$1" = build ] || "$out/paddle"
 
+# the browser's page moves (page.c)
+${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$kit/src" "$kit/test/a26/page.c" -o "$out/page"
+[ "$1" = build ] || "$out/page"
+
 # the browser's files, with the power cut at every write (store.c): on a Mac all
 # three file systems, elsewhere FAT (tools/mkcard.sh)
 ${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \

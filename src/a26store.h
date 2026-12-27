@@ -36,7 +36,8 @@
 #define ST_GAMES    2048                // GAMES.DAT's room
 #define ST_RECS     1024                // STATE.DAT's
 
-enum { ST_FAV = 1, ST_NOPIC = 2, ST_PLAYED = 4, ST_TINT1 = 8, ST_TINT2 = 16 };       // a game's flags (the last two: its colour set)
+enum { ST_FAV = 1, ST_NOPIC = 2, ST_PLAYED = 4, ST_TINT1 = 8, ST_TINT2 = 16, ST_CANT = 32 };
+// (a game's flags. TINT: its colour set, CANT: a cart this can't run)
 enum { ST_OK, ST_READONLY, ST_FULL };                   // why nothing (more) is kept
 
 typedef struct { uint32_t clus, size, name, crc; } st_game_t;       // GAMES.DAT's record
@@ -54,6 +55,7 @@ int st_find(uint32_t crc);              // the game's picture, or -1
 bool st_yours(int pic);                 // chosen by the player
 int st_count(void);
 bool st_read(int pic, int size, uint8_t *to);   // one size (a26pic.h), checked; false: gone, and st_find won't find it again
+const uint8_t *st_place(int pic);       // its PIC_PLACE bytes (until the next call here), NULL: they didn't read
 uint8_t *st_put_room(void);             // PIC_BYTES to make the next picture in, NULL while one is being written
 void st_put(uint32_t crc, bool yours);  // write what's there: st_step() does it
 

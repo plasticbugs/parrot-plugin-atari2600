@@ -26,6 +26,20 @@ static void line_now(int y, uint8_t *to) {
     }
 }
 
+bool pic_any(void) {
+    line_t l;
+    int first, n, other = 0, was = -1;
+    a26cv_window(&first, &n);
+    for (int y = 0; y < n; y += 2) {
+        a26cv_line(first + y, (uint8_t *)l);
+        const uint8_t *const p = (const uint8_t *)l;
+        if (was < 0) was = p[8];
+        for (int x = 8; x < A26_W; x++) other += p[x] != was;
+        if (other >= 12) return true;
+    }
+    return false;
+}
+
 // changes of colour along the lines and down them, and the number of colours
 int pic_score(void) {
     line_t buf[2];
@@ -54,6 +68,9 @@ void pic_take(pic_frame_t *f) {
     int first, n;
     a26cv_window(&first, &n);
     f->n = (uint32_t)(n > PIC_LINES ? PIC_LINES : n);
+    f->first = first;
+    f->pal = a26cv_pal;
+    f->all = n;
     for (int y = 0; y < (int)f->n; y++) {
         line_t l;
         line_now(first + y, (uint8_t *)l);
@@ -156,8 +173,19 @@ void pic_strip(const pic_frame_t *f, int size, int row, uint8_t *out) {
     }
 }
 
+static uint8_t place_check(const uint8_t *p) { return (uint8_t)(0x5a + p[2] * 3 + p[3] * 5 + p[4] * 7 + p[5] * 11); }
+bool pic_place(const uint8_t *p) {
+    if (p[0] != 'P' || p[1] != 'L' || p[6] != place_check(p) || p[7] + p[6] != 255) return false;
+    a26cv_place(p[2], p[3] | p[4] << 8, p[5]);
+    return true;
+}
 void pic_encode(const pic_frame_t *f, int strip, uint8_t *pic) {
     int size = 0;
+    if (!strip) {
+        uint8_t *const p = pic + PIC_PLACE;
+        p[0] = 'P', p[1] = 'L', p[2] = (uint8_t)f->first, p[3] = (uint8_t)f->all, p[4] = (uint8_t)(f->all >> 8), p[5] = f->pal;
+        p[6] = place_check(p), p[7] = (uint8_t)~p[6];
+    }
     while (strip >= pic_sizes[size].h / 8) strip -= pic_sizes[size++].h / 8;
     pic_strip(f, size, strip, pic + pic_sizes[size].at + strip * pic_sizes[size].w * 2);
 }
@@ -167,8 +195,34 @@ void pic_encode(const pic_frame_t *f, int strip, uint8_t *pic) {
 #define MOST  1020              // and in all
 #define EVERY 20
 
+#define START 30                // frames a game gets before Reset when its title is left out
+#define LONG  2400              // the longest it plays without Reset
+
 void picm_start(picm_t *m, pic_frame_t *keep, int again) {
-    *m = (picm_t){.keep = keep, .again = again};
+    *m = (picm_t){.keep = keep, .choosing = keep, .again = again};
+}
+void picm_skip(picm_t *m) { m->frame = WATCH - START; }
+
+// How much of the picture has another shape than at the last call, in bands of
+// 8 lines (a colour that cycles while a game waits is no change)
+static int changed(picm_t *m) {
+    line_t l;
+    int first, n, d = 0;
+    a26cv_window(&first, &n);
+    for (int k = 0; k < PIC_LINES / 8; k++) {
+        uint32_t h = 0;
+        for (int y = k * 8; y < k * 8 + 8 && y < n; y++) {
+            a26cv_line(first + y, (uint8_t *)l);
+            const uint8_t *const p = (const uint8_t *)l;
+            h = h * 31 + 1;
+            for (int x = 9; x < A26_W; x++)
+                if (p[x] != p[x - 1]) h = h * 31 + (uint32_t)x;
+        }
+        h ^= h >> 16;
+        d += m->bands[k] != (uint16_t)h;
+        m->bands[k] = (uint16_t)h;
+    }
+    return d;
 }
 
 bool picm_step(picm_t *m) {
@@ -186,17 +240,31 @@ bool picm_step(picm_t *m) {
     a26_frame();
     a26cv_frame();
     if (f & 1) a26cv_look();
-    if (a26_jammed) return false;
-    if (f % EVERY == EVERY - 1 && f >= (m->again ? WATCH + 60 * (m->again % 6) : 100)) {
-        const int s = pic_score() * (p > 60 ? 5 : 4) / 4;   // (a game being played, rather than its title)
-        m->samples++;
-        if (s > m->best) {
-            if (s > m->best + m->best / 32) m->last_better = f;
-            m->best = s;
-            pic_take(m->keep);
+    if (a26_jammed) return m->choosing = false;
+    if (f % EVERY != EVERY - 1) return true;
+    if (m->choosing) {
+        if (a26cv_settled() && f >= (m->again ? WATCH + 60 * (m->again % 6) : 100)) {
+            const int s = pic_score() * (p > 60 ? 5 : 4) / 4;   // (a game being played, rather than its title)
+            if (s > m->best) {
+                if (s > m->best + m->best / 32) m->last_better = f;
+                m->best = s;
+                pic_take(m->keep);
+            }
+            // enough: a good one, and nothing better for 3 seconds of play
+            if (p > 240 && m->best >= PIC_GOOD && f - m->last_better > 180) m->choosing = false;
         }
-        // enough: a good one, and nothing better for 3 seconds of play
-        if (p > 240 && m->best >= PIC_GOOD && f - m->last_better > 180) return false;
+        if (m->frame >= MOST) m->choosing = false;
+        return true;
     }
-    return m->frame < MOST;
+    // It's over, or it waits for something: Reset, and other moves. When that
+    // doesn't help, it waits longer each time, so the picture doesn't jump.
+    m->same = changed(m) > 1 ? 0 : m->same + EVERY;
+    if (p > 1200) m->dull = 0;
+    if (p > 0 && (m->same >= 240 << m->dull || p > LONG)) {
+        if (m->same && m->dull < 3) m->dull++;
+        m->same = 0;
+        m->again++;
+        m->frame = WATCH;
+    }
+    return true;
 }

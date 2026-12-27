@@ -2,14 +2,17 @@
 // Copyright (c) 2026 Parrot Cart contributors
 //
 // a26brow.c -- the game browser: three views (a list with a picture, one big
-// picture, a grid of six), favorites, a filter, a jump by letter. A game
-// without a picture runs by itself where its picture goes, silently, until
-// a26pic.c has found a frame to keep. When nobody touches the controls, the
-// other games get theirs, one at a time.
+// picture, a grid of six), favorites, a filter, a jump by letter. The game
+// under the cursor plays by itself where its picture goes, silently, for as
+// long as the cursor stays (a26pic.c moves it about). If it has no picture
+// yet, the best frame goes to the card meanwhile. When nobody touches the
+// controls, the other games get theirs too: there is one 2600, so every
+// 25 seconds the preview stands still while another game runs out of sight.
 #include <stdio.h>
 #include <string.h>
 
 #include "a26main.h"
+#include "a26page.h"
 #include "cvfont.h"
 #include "cvframes.h"
 
@@ -17,7 +20,10 @@ enum { BLACK = 1, GREEN = 2, BLUE = 4, CYAN = 7, RED = 9, YELLOW = 10, PALE = 11
 enum { V_LIST, V_BIG, V_GRID, VIEWS };
 enum { F_ALL, F_FAV, F_PLAYED, FILTERS };
 #define ROWS 16
-#define REST 15                 // TV frames the cursor rests before the game starts
+#define REST 6                  // TV frames the cursor rests before the game is loaded (more than while a direction repeats)
+#define REST_NEW 15             // and one without a picture, which has something to write first
+#define SHOW 30                 // before it shows, moving: half a second
+#define READY 240               // a game whose place on the screen isn't settled by this frame shows all the same
 #define IDLE 180                // and before the other games' pictures are made
 
 // ---- the screen -----------------------------------------------------------------------------
@@ -81,6 +87,7 @@ static uint8_t done[LIB_MAX / 8 + 1];       // tried since the start: not again 
 static uint32_t still;                      // TV frames since the last button
 static int toast_left;
 static uint8_t *pic_buf;                    // a picture's room, in the PSRAM
+static int drawn = -1;                      // the preview is on the screen where this game's picture goes
 
 static bool is_done(int k) { return done[k >> 3] >> (k & 7) & 1; }
 static void set_done(int k, bool on) {
@@ -104,6 +111,8 @@ static void filter(int k) {
     cur = 0;
     while (cur < nvis - 1 && vis[cur] < k) cur++;
     top = cur - ROWS / 2;
+    if (top > nvis - ROWS) top = nvis - ROWS;
+    if (top < 0) top = 0;
 }
 
 // ---- the views --------------------------------------------------------------------------------
@@ -132,7 +141,7 @@ static void picture(int i, int x, int y, int cx0, int n) {
     const bool none = st_flags(crc) & ST_NOPIC;
     rect(x, y, n * 8, h, none ? GRAY : BLUE);
     rect(x + (cx0 ? 0 : 8), y + 8, n * 8 - (cx0 ? 8 : cx0 + n < w / 8 ? 8 : 16), h - 16, BLACK);
-    if (none && n == w / 8) centre(x + 8, w - 16, y + h / 2 - 4, "No picture", GRAY);
+    if (none && n == w / 8) centre(x + 8, w - 16, y + h / 2 - 4, st_flags(crc) & ST_CANT ? "Can't run" : "No picture", GRAY);
 }
 static void name_line(int i, char *to, int max) { lib_title(at(i), to, max); }
 
@@ -186,17 +195,21 @@ static void two_lines(const char *t, int y) {               // 21 letters a line
 }
 static void draw_list(bool all) {
     char b[96];
-    if (top > nvis - ROWS) top = nvis - ROWS;
-    if (cur < top || cur >= top + ROWS) top = cur < top ? cur - ROWS + 1 : cur;     // (a page at a time)
-    if (top > nvis - ROWS) top = nvis - ROWS;
-    if (top < 0) top = 0;
+    if (cur < top || cur >= top + ROWS) {
+        top = cur < top ? cur - ROWS + 1 : cur;             // (a page at a time)
+        if (top > nvis - ROWS) top = nvis - ROWS;
+        if (top < 0) top = 0;
+    }
     if (all) rect(0, 0, ARC_W, ARC_H, BLACK);
     static const char *const heads[FILTERS] = {"Atari 2600", "Favorites", "Played"};
     rect(0, 0, ARC_W, 16, BLUE);
     text(8, 4, 12, heads[st_set.filter], WHITE, BLUE);
     snprintf(b, sizeof b, "%d of %d", cur + 1, nvis);
     text(248 - 6 * (int)strlen(b), 4, (int)strlen(b), b, WHITE, BLUE);
-    for (int i = top; i < top + ROWS && i < nvis; i++) row(i, 0);
+    for (int i = top; i < top + ROWS; i++) {
+        if (i < nvis) row(i, 0);
+        else rect(0, 21 + (i - top) * 10, 120, 10, BLACK);  // (the last page may be a short one)
+    }
     picture(cur, 120, 24, 0, 16);
     rect(120, 120, 136, 60, BLACK);
     const lib_game_t *const g = at(cur);
@@ -253,15 +266,16 @@ static void draw_grid(void) {
     grid_name();
 }
 static void draw(void) {
+    drawn = -1;
     if (st_set.view == V_LIST) draw_list(true);
     else if (st_set.view == V_BIG) draw_big();
     else draw_grid();
     if (!toast_left) help();
     push(0, 0, ARC_W, toast_left ? 180 : ARC_H);
 }
+static void still_again(int i);
 // the cursor went from game `was`: no more than what changed
-static void moved(int was) {
-    const int t = top;
+static void moved(int was, int t) {                         // (t: the list's first row then)
     if (st_set.view == V_LIST) {
         draw_list(false);
         if (t != top) {
@@ -270,8 +284,8 @@ static void moved(int was) {
             row(was, 0), row(cur, 0);
             push(0, 21 + (was - top) * 10, 120, 10);
             push(0, 21 + (cur - top) * 10, 120, 10);
-            push(120, 0, 136, 16);
         }
+        push(120, 0, 136, 16);
         push(120, 16, 136, 164);
     } else if (st_set.view == V_GRID && was / 6 == cur / 6) {
         int x, y;
@@ -283,6 +297,7 @@ static void moved(int was) {
         push(x - 8, y - 3, 88, 72);
         grid_name();
         push(0, 162, ARC_W, 18);
+        if (drawn == was) still_again(was), drawn = -1;     // (last: the cursor comes first)
     } else {
         draw();
     }
@@ -298,114 +313,225 @@ static void scroll(void) {                                  // the long name und
     push(0, 21 + (cur - top) * 10, 120, 10);
 }
 
-// ---- making pictures --------------------------------------------------------------------------
-enum { M_NONE, M_OPEN, M_READ, M_RUN, M_KEEP };
+// ---- the preview, and making pictures ---------------------------------------------------------
+enum { M_NONE, M_OPEN, M_READ, M_RUN };
+#define TURN  1500                          // TV frames of preview before another game's picture is made
+#define ALONE 10800                         // and after 3 minutes without a button it's 5 games at a time
 static int making, mk_i;                    // mk_i: the game's place in vis
 static uint32_t mk_crc;
 static picm_t mk;
+static bool away;                           // another game, for its picture alone: out of sight
+static bool choose;                         // its best frame is wanted
+static bool back;                           // the preview comes back after a turn: without its title
+static bool off;                            // the game under the cursor can't be shown
 static uint8_t anew;                        // the player asked for a new one: how often
+static uint32_t mk_tv, begun;               // TV frames: the last one counted, when the preview began
+static int owed;                            // the 2600's frames that are due
+static bool shows;                          // the preview is on the screen (till then it runs unseen)
+static int from;                            // the first frame worth showing
+static int turn, looked;                    // pictures to make in this turn, games looked at since the last that wanted one
+static bool sent;                           // a picture is on its way to the card
+static uint32_t sent_crc;
+static uint32_t seen;                       // the controls as they were read
+static bool broke;
 
-static void mk_done(void) {                 // the best frame goes to the card
-    making = M_KEEP;
-    set_done(vis[mk_i], true);
-    if (mk.best > 0) shot_begin(mk_crc, false);
-    else st_set_flags(mk_crc, ST_NOPIC, 0);
-}
-static void mk_stop(void) {                 // the player moved on
-    if (making == M_RUN && mk.best >= PIC_GOOD) mk_done();      // (it was good enough)
-    making = M_NONE;
-    anew = 0;
-}
-static void mk_begin(int i) {
-    mk_i = i;
-    mk_crc = at(i)->crc;
-    st_trying(mk_crc);
-    mk.best = 0;
-    making = M_OPEN;
-}
-static bool wants(int i) {
-    const lib_game_t *const g = at(i);
-    return !is_done(vis[i]) && !(st_flags(g->crc) & ST_NOPIC) && st_find(g->crc) < 0;
-}
-static void mk_pick(void) {                 // the next game to do, if it's time
-    if (still < REST || shot_busy()) return;
-    if (wants(cur)) {
-        mk_begin(cur);
-        return;
+// the console's sticks, buttons and keys and the pads' buttons, as one number
+static uint32_t raw(void) {
+    uint8_t joy, fire, lines;
+    cvf_input(&joy, &fire, &lines);
+    uint32_t h = (joy & 15u) | (fire & 3u) << 4 | (lines & 15u) << 6;
+    for (int n = 0; n < CVUSB_PAD_MAX; n++) {
+        gamepad_t p;
+        if (cvusb_pad(n, &p)) h = h * 31 + p.buttons;
     }
-    if (still < IDLE || st_why || st_full) return;
-    static int next;                        // (a few games each time, so the loop goes on)
-    const int page = st_set.view == V_GRID ? cur / 6 * 6 : cur;
-    if (st_set.view == V_GRID)
-        for (int i = page; i < page + 6 && i < nvis; i++)
-            if (wants(i)) {
-                mk_begin(i);
-                return;
-            }
-    for (int k = 0; k < 4; k++) {
-        if (++next >= nvis) next = 0;
-        const int i = (page + next) % nvis;
-        if (wants(i)) {
-            next--;
-            mk_begin(i);
-            return;
-        }
-    }
+    return h;
 }
 static void live(void) {                    // the game as it runs, where its picture goes
     int x, y;
     if (!place(mk_i, &x, &y)) return;
     const int size = sizes[st_set.view], w = pic_sizes[size].w / 8, h = pic_sizes[size].h / 8;
     uint8_t strip[24 * 16];
+    drawn = mk_i;
     for (int cy = 0; cy < h; cy++) {
         pic_strip(NULL, size, cy, strip);
         cells(strip, 0, w, x, y + cy * 8);
         push(x, y + cy * 8, w * 8, 8);
+        if (!broke && raw() != seen) {      // (a button: it comes first. Once, so an odd controller can't stop the picture)
+            broke = true;
+            return;
+        }
     }
+    broke = false;
+}
+static void go_on(void) {                   // the screen was drawn again under a running preview
+    if (making == M_RUN && !away && shows && pic_any()) live();
+}
+static void still_again(int i) {            // its kept picture over the preview's last one
+    int x, y;
+    if (i < 0 || i >= nvis || !place(i, &x, &y) || (st_find(at(i)->crc) < 0 && !(st_flags(at(i)->crc) & ST_NOPIC))) return;
+    const int size = sizes[st_set.view];
+    picture(i, x, y, 0, pic_sizes[size].w / 8);
+    push(x, y, pic_sizes[size].w, pic_sizes[size].h);
+}
+static void mk_begin(int i, bool out_of_sight, bool wanted) {
+    mk_i = i;
+    mk_crc = at(i)->crc;
+    away = out_of_sight;
+    choose = wanted;
+    if (choose) st_trying(mk_crc);          // (a game that has its picture writes nothing)
+    mk.best = 0;
+    making = M_OPEN;
+}
+static void mk_over(void) {                 // it can't run, or there's nothing to see
+    making = M_NONE;
+    set_done(vis[mk_i], true);
+    if (choose && mk.best <= 0) st_set_flags(mk_crc, ST_NOPIC, 0);
+    if (away) back = true;
+    else off = true;
+    still_again(mk_i);
+}
+static void mk_chosen(void) {               // the best frame goes to the card, a little at a time
+    choose = false;
+    set_done(vis[mk_i], true);
+    shot_begin(mk_crc, false);
+    sent = true;
+    sent_crc = mk_crc;
+}
+static void mk_stop(void) {                 // the player moved on
+    if (making == M_RUN && choose && mk.best >= PIC_GOOD) mk_chosen();      // (it was good enough)
+    making = M_NONE;
+    anew = 0;
+    turn = 0;
+    away = back = off = false;
+}
+static bool wants(int i) {
+    const lib_game_t *const g = at(i);
+    return !st_why && !st_full && !is_done(vis[i]) && !(st_flags(g->crc) & ST_NOPIC) && st_find(g->crc) < 0;
+}
+static int seek(void) {                     // the next game without a picture, -1 not found yet (looked == nvis: there's none)
+    static int next;
+    const int page = st_set.view == V_GRID ? cur / 6 * 6 : cur;
+    int found = -1;
+    if (st_set.view == V_GRID && !looked)
+        for (int i = page; i < page + 6 && i < nvis && found < 0; i++)
+            if (wants(i)) found = i;
+    for (int k = 0; k < 4 && found < 0 && looked < nvis; k++, looked++) {   // (a few games each time, so the loop goes on)
+        if (++next >= nvis) next = 0;
+        if (wants((page + next) % nvis)) found = (page + next--) % nvis;
+    }
+    if (found >= 0) looked = 0;
+    return found;
+}
+static void mk_pick(void) {                 // the next game to run, if it's time
+    if (still < REST || shot_busy()) return;
+    if (still < REST_NEW && st_find(at(cur)->crc) < 0) return;
+    if (turn && still >= IDLE && looked < nvis) {
+        const int i = seek();
+        if (i >= 0) turn--, mk_begin(i, true, true);
+        return;
+    }
+    turn = 0;
+    if (!off && !(st_flags(at(cur)->crc) & ST_NOPIC)) mk_begin(cur, false, wants(cur));
+    else if (still >= IDLE && looked < nvis) turn = 1;      // (nothing to preview: the others, one after another)
 }
 static void mk_step(void) {
     if (making == M_OPEN) {
-        // (that it's being tried is written first, and that may open a file of the store's: the
-        // file system has one file open at a time)
-        if (st_step(false)) return;
+        // (the last picture and that this game is being tried are written first, and that may open
+        // a file of the store's: the file system has one file open at a time)
+        if (shot_step()) return;
         fs_file_t f;
         lib_file(at(mk_i), &f);
-        if (rom_open(&f)) mk_done();
+        if (rom_open(&f)) mk_over();
         else making = M_READ;
-    } else if (making == M_READ) {
+        return;
+    }
+    if (making == M_READ) {
         const int r = rom_more(8);
         if (r > 0) return;
         uint32_t crc;
-        if (r < 0 || rom_start(&crc)) {
-            mk_done();
+        const char *const no = r < 0 ? "" : rom_start(&crc);
+        if (no) {
+            if (*no && choose) st_set_flags(mk_crc, ST_CANT, 0);
+            mk_over();
             return;
         }
         lib_game_t *const g = lib_game(vis[mk_i]);
         g->crc = mk_crc = crc;              // (another file in the same place, if it isn't what it was)
         a26cv_quiet(true);
-        picm_start(&mk, (pic_frame_t *)(void *)(big + BIG_FRAME), anew);
+        picm_start(&mk, choose ? (pic_frame_t *)(void *)(big + BIG_FRAME) : NULL, anew);
+        // The picture's place: where the kept one has it, so nothing jumps when this one takes
+        // over. Or it's looked for, sooner than in a game.
+        const int k = choose ? -1 : st_find(crc);
+        const uint8_t *const p = k >= 0 ? st_place(k) : NULL;
+        if (!away && !(p && pic_place(p))) a26cv_hurry(8, 24);
+        shows = false;
+        from = 8;
+        if (back && !away) picm_skip(&mk), from = mk.frame + 120;
+        if (!away) back = false;
+        begun = mk_tv = cvf_frames();
+        owed = 1;
         making = M_RUN;
-    } else if (making == M_RUN) {
-        const bool more = picm_step(&mk);
-        if ((mk.frame & 3) == 0) st_step(true);
-        // (its first moments are blank: the cell stays as it was till there's something)
-        if ((mk.frame & 7) == 7 && mk.frame > 20 && !a26_jammed) live();
-        if (!more) mk_done();
-    } else if (making == M_KEEP && !shot_busy()) {
-        making = M_NONE;
-        anew = 0;
-        int x, y;
-        const uint8_t *const p = st_find(mk_crc) < 0 && mk.best > 0 ? st_put_room() : NULL;
-        if (!place(mk_i, &x, &y)) return;
-        const int size = sizes[st_set.view], w = pic_sizes[size].w, h = pic_sizes[size].h;
-        if (!p) {
-            picture(mk_i, x, y, 0, w / 8);
-        } else {                            // (it couldn't be written: shown all the same)
-            for (int cy = 0; cy < h / 8; cy++) cells(p + pic_sizes[size].at + cy * w * 2, 0, w / 8, x, y + cy * 8);
-            toast(st_why == ST_READONLY ? "The card can't be written to" : "No room on the card for pictures");
-        }
-        push(x, y, w, h);
+        return;
     }
+    // it runs: at the TV's speed if it's in sight, and the card's writes fill the gaps
+    const uint32_t now = cvf_frames();
+    owed += (int)(now - mk_tv);
+    mk_tv = now;
+    if (owed > 4) owed = 4;
+    if (!away && !shows && mk.frame >= from && ((a26cv_settled() && pic_any()) || mk.frame >= from + READY)) {
+        if (still < SHOW) return;                           // ready: it waits for its moment
+        shows = true;
+        begun = now;
+        owed = 1;
+        if (pic_any()) live();
+        return;
+    }
+    if (!away && shows && owed <= 0) {
+        if (!shot_step() && still > 10) st_step(true);
+        return;
+    }
+    if (!away || mk.choosing) {
+        owed = shows ? owed - 1 : 1;
+        if (!picm_step(&mk) && mk.best <= 0) {              // (it jammed)
+            mk_over();
+            return;
+        }
+    }
+    if (choose && !mk.choosing) {
+        if (mk.best > 0) mk_chosen();
+        else {
+            mk_over();
+            return;
+        }
+    }
+    if (a26_jammed && !shot_busy()) {
+        mk_over();
+        return;
+    }
+    if (away) {
+        if (!choose && !shot_step()) {                      // written: the next one, or back to the preview
+            still_again(mk_i);
+            making = M_NONE;
+            back = true;
+        }
+        return;
+    }
+    // (a Reset may be blank for a moment: the picture stays as it was till there's something)
+    if (shows && (mk.frame & 7) == 7 && !a26_jammed && pic_any()) live();
+    else shot_step();
+    if (shows && still >= IDLE && now - begun >= TURN && !choose && looked < nvis && !shot_busy()) {
+        const int i = seek();
+        if (i >= 0) {
+            turn = still >= ALONE ? 4 : 0;
+            mk_begin(i, true, true);
+        }
+    }
+}
+static void mk_told(void) {                 // what became of a picture
+    if (!sent || shot_busy()) return;
+    sent = false;
+    if (st_find(sent_crc) < 0 && (st_why || st_full)) toast(st_why == ST_READONLY ? "The card can't be written to" : "No room on the card for pictures");
+    else if (anew && !away && sent_crc == at(cur)->crc) toast("That's its picture now"), anew = 0;
 }
 
 // ---- the controls -----------------------------------------------------------------------------
@@ -493,6 +619,15 @@ static int typed(int c) {
     return nvis - 1;
 }
 
+static int page(int way) {                  // a page of the view, the cursor in the same place on it
+    static page_t p = {-1, -1, 0};
+    const int rows = st_set.view == V_LIST ? ROWS : 6;
+    int t = st_set.view == V_LIST ? top : cur / 6 * 6, to = cur;
+    page_move(&p, way, rows, nvis, &t, &to);
+    if (st_set.view == V_LIST) top = t;
+    return to;
+}
+
 static void telling(int n, int all) {
     char b[40];
     snprintf(b, sizeof b, "  READING THE GAMES %d%%", n * 100 / (all ? all : 1));
@@ -519,6 +654,9 @@ lib_game_t *browser(uint32_t start) {
     while (k < lib_n && lib_game(k)->crc != start) k++;
     filter(k < lib_n ? k : 0);
     making = M_NONE;
+    mk_stop();
+    looked = 0;
+    sent = false;
     still = 0;
     toast_left = 0;
     read_controls();
@@ -534,14 +672,18 @@ lib_game_t *browser(uint32_t start) {
             still += now - tv;
             tv = now;
             read_controls();
-            const int was = cur;
+            seen = raw();
+            const int was = cur, was_top = top;
             int a = action(), to = cur;
             const uint8_t d = direction();
-            if (d || a) still = 0;
+            if (d || a) {
+                still = 0;
+                if (away) mk_stop(), back = true;           // (the preview comes back as soon as it can)
+            }
             if (d) {
-                const int page = st_set.view == V_LIST ? ROWS : 1;
                 if (st_set.view == V_GRID) to += d & CVIN_UP ? -3 : d & CVIN_DOWN ? 3 : d & CVIN_LEFT ? -1 : 1;
-                else if (st_set.view == V_LIST) to += d & CVIN_UP ? -1 : d & CVIN_DOWN ? 1 : d & CVIN_LEFT ? -page : page;
+                else if (st_set.view == V_LIST && d & (CVIN_UP | CVIN_DOWN)) to += d & CVIN_UP ? -1 : 1;
+                else if (st_set.view == V_LIST) to = page(d & CVIN_LEFT ? -1 : 1);
                 else if (d & (CVIN_LEFT | CVIN_RIGHT)) to += d & CVIN_LEFT ? -1 : 1;
                 else a = d & CVIN_UP ? A_BACK_LETTER : A_LETTER;
                 to = clamp(to);
@@ -564,24 +706,27 @@ lib_game_t *browser(uint32_t start) {
                 const uint32_t crc = at(cur)->crc;
                 const bool on = !(st_flags(crc) & ST_FAV);
                 st_set_flags(crc, on ? ST_FAV : 0, on ? 0 : ST_FAV);
-                if (st_set.filter == F_FAV) filter(vis[cur]);
+                if (st_set.filter == F_FAV) mk_stop();
+                if (st_set.filter == F_FAV) filter(vis[cur]), looked = 0;
                 toast_left = 0;
                 draw();
+                go_on();
                 toast(st_why ? (st_why == ST_FULL ? "The card is full: not kept" : "The card is locked: not kept") : on ? "A favorite" : "Not a favorite now");
-                mk_stop();
                 break;
             }
             case A_FILTER: {
                 const int k0 = vis[cur];
                 do st_set.filter = (uint8_t)((st_set.filter + 1) % FILTERS); while (!filter_count(st_set.filter));
                 filter(k0);
+                looked = 0;
+                mk_stop();
                 all = true;
                 break;
             }
             case A_LETTER: to = letter(1); break;
             case A_BACK_LETTER: to = letter(-1); break;
-            case A_PAGE_UP: to = clamp(cur - (st_set.view == V_LIST ? ROWS : 6)); break;
-            case A_PAGE_DOWN: to = clamp(cur + (st_set.view == V_LIST ? ROWS : 6)); break;
+            case A_PAGE_UP: to = page(-1); break;
+            case A_PAGE_DOWN: to = page(1); break;
             case A_FIRST: to = 0; break;
             case A_LAST: to = nvis - 1; break;
             case A_TYPED: to = typed(kb.typed); break;
@@ -592,30 +737,36 @@ lib_game_t *browser(uint32_t start) {
                     break;
                 }
                 sure = 0;
-                if (making == M_KEEP || shot_busy()) break;
+                if (shot_busy()) break;
+                if (st_why || st_full) {
+                    toast(st_why == ST_READONLY ? "The card can't be written to" : "No room on the card for pictures");
+                    break;
+                }
                 st_set_flags(at(cur)->crc, 0, ST_NOPIC);
                 {
                     static uint8_t times;
                     anew = ++times ? times : (times = 1);
                 }
-                mk_begin(cur);
+                turn = 0;
+                back = off = false;
+                mk_begin(cur, false, true);
                 toast("Making a new picture");
                 break;
             default: break;
             }
             if (all) {
-                mk_stop();
                 toast_left = 0;
                 draw();
+                go_on();                    // (another view: the game plays on in it)
                 if (a == A_FILTER) {
                     static const char *const f[FILTERS] = {"All the games", "Your favorites", "The games you've played"};
                     toast(f[st_set.filter]);
                 }
                 dirty = true;
-            } else if (to != cur) {
+            } else if (to != cur || top != was_top) {
                 mk_stop();
                 cur = to;
-                moved(was);
+                moved(was, was_top);
                 if (toast_left) toast_left = 1;
                 else if (st_set.view == V_BIG) help(), push(0, 180, ARC_W, 12);
                 dirty = true;
@@ -629,10 +780,8 @@ lib_game_t *browser(uint32_t start) {
             }
         }
         // one thing a pass: the controls come first
-        if (making == M_OPEN || making == M_READ || making == M_RUN) mk_step();
-        else if (!shot_step() && !(still > 10 && st_step(true))) {
-            if (making == M_KEEP) mk_step();
-            else mk_pick();
-        }
+        if (making) mk_step();
+        else if (!shot_step() && !(still > 10 && st_step(true))) mk_pick();
+        mk_told();
     }
 }

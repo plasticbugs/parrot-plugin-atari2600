@@ -210,6 +210,9 @@ bool st_read(int pic, int size, uint8_t *to) {
     p->state = BAD;                     // spoiled: this place isn't used again until the next start
     return false;
 }
+const uint8_t *st_place(int pic) {
+    return rd(R->lba[pic / ST_PER][2 + pic % ST_PER * ST_SECTORS + PIC_PLACE / 512], sec) ? sec + PIC_PLACE % 512 : NULL;
+}
 uint8_t *st_put_room(void) { return put_job == -1 ? R->put : NULL; }
 void st_put(uint32_t crc, bool yours) {
     if (put_job != -1 || st_why || st_full || !fs->write) return;
