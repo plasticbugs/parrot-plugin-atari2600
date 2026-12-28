@@ -379,6 +379,33 @@ static HOT __attribute__((noinline)) uint32_t wr_slow(uint32_t ad, uint32_t v, u
     return a26_cyc;
 }
 #define SLOW(ad) do { const uint64_t sl_ = rd_slow(ad, cyc, bus); bus = (uint8_t)sl_; cyc = (uint32_t)(sl_ >> 32); } while (0)
+// a read whose value nobody uses: nothing, unless the address does something
+#define DUMMY(ad) do { \
+    const uint16_t ad_ = (uint16_t)(ad); \
+    cyc++; \
+    if (UNLIKELY(a26_map[(ad_ >> 7) & 63] == NULL)) SLOW(ad_); \
+} while (0)
+#ifdef _MSC_VER                                  // (the simulator on Windows: Visual C++ has no ({ }))
+static uint8_t rd_vc(uint16_t ad, uint32_t *cycles, uint8_t *b) {
+    const uint8_t *const pg = a26_map[(ad >> 7) & 63];
+    uint32_t cyc = *cycles + 1;
+    uint8_t bus = *b;
+    if (pg != NULL) bus = pg[ad & 127];
+    else SLOW(ad);
+    *cycles = cyc;
+    return *b = bus;
+}
+static uint8_t rdz_vc(uint8_t ad, uint32_t ram_mask, uint32_t *cycles, uint8_t *b) {
+    uint32_t cyc = *cycles + 1;
+    uint8_t bus = *b;
+    if (ad & ram_mask) bus = a26_ram[ad & 127];
+    else SLOW(ad);
+    *cycles = cyc;
+    return *b = bus;
+}
+#define RD(ad) rd_vc((uint16_t)(ad), &cyc, &bus)
+#define RDZ(ad) rdz_vc((uint8_t)(ad), ram_mask, &cyc, &bus)
+#else
 #define RD(ad) ({ \
     const uint16_t ad_ = (uint16_t)(ad); \
     const uint8_t *const pg_ = a26_map[(ad_ >> 7) & 63]; \
@@ -386,12 +413,6 @@ static HOT __attribute__((noinline)) uint32_t wr_slow(uint32_t ad, uint32_t v, u
     if (LIKELY(pg_ != NULL)) bus = pg_[ad_ & 127]; \
     else SLOW(ad_); \
     bus; })
-// a read whose value nobody uses: nothing, unless the address does something
-#define DUMMY(ad) do { \
-    const uint16_t ad_ = (uint16_t)(ad); \
-    cyc++; \
-    if (UNLIKELY(a26_map[(ad_ >> 7) & 63] == NULL)) SLOW(ad_); \
-} while (0)
 // zero page
 #define RDZ(ad) ({ \
     const uint8_t zd_ = (uint8_t)(ad); \
@@ -399,6 +420,7 @@ static HOT __attribute__((noinline)) uint32_t wr_slow(uint32_t ad, uint32_t v, u
     if (LIKELY(zd_ & ram_mask)) bus = a26_ram[zd_ & 127]; \
     else SLOW(zd_); \
     bus; })
+#endif
 #define WR(ad, va) do { \
     const uint16_t wd_ = (uint16_t)(ad); \
     bus = (uint8_t)(va); \
