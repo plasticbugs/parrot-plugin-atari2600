@@ -9,7 +9,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#ifndef FMT
+#if !defined(FMT) && defined(_MSC_VER)
+#define FMT(name) a26_##name                    // (the simulator on Windows has its C library's, and can't have two)
+#elif !defined(FMT)
 #define FMT(name) name
 #endif
 int FMT(vsnprintf)(char *to, size_t max, const char *f, va_list a);
