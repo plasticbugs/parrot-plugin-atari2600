@@ -36,7 +36,7 @@ set_source_files_properties(src/main.c src/a26snd.c src/a26paddle.c src/a26store
                             ${PARROTCART_DIR}/sdk/firmware/revc/sdk/cvsd.c
                             ${PARROTCART_DIR}/sdk/firmware/revc/sdk/cvpad.c
                             PROPERTIES COMPILE_OPTIONS "-Os")
-parrotcart_frames(atari_2600 CONTROLLER2)   # a whole picture every TV frame: the frame kernel,
+parrotcart_frames(atari_2600 CONTROLLER2 DIALS)   # a whole picture every TV frame: the frame kernel,
                                   # reading the console's controller 2 too (cvf_input2)
 
 # The features (docs/features.md). Each one links its code, sets up the

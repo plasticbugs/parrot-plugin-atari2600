@@ -43,6 +43,12 @@ void paddle_reads(paddle_t *p, uint32_t first, uint32_t last, unsigned empty, un
     p->reads[0] = p->whole[0] = false;
 }
 
+void paddle_roller(paddle_t *p, int steps) {
+    const int n = steps < 0 ? -steps : steps;
+    // (slowly 3 of the paddle's 256 a step, and up to 7: across the screen in half a turn of the thumb)
+    p->owed -= steps * (2 + (n < 5 ? n : 5)) * PADDLE_ONE;
+}
+
 uint16_t paddle_frame(paddle_t *p, int dir, int lx, int32_t dx, int32_t counts) {
     const int32_t was = p->at;
     int32_t at = was;
@@ -51,6 +57,13 @@ uint16_t paddle_frame(paddle_t *p, int dir, int lx, int32_t dx, int32_t counts) 
         dx = dx > counts ? counts : dx < -counts ? -counts : dx;
         at -= dx * (END / counts);
         at = at < 0 ? 0 : at > END ? END : at;
+    }
+    if (p->owed) {
+        const int32_t left = p->owed < 0 ? -p->owed : p->owed, one = left <= PADDLE_ONE ? left : left / 3 < PADDLE_ONE ? PADDLE_ONE : left / 3;
+        const int32_t by = p->owed < 0 ? -one : one;
+        p->owed -= by;
+        at += by;
+        dx = 1;                             // (it moved: the pad's stick lets go)
     }
     if (dir) {
         p->speed = p->speed < 1490 ? p->speed + 90 : p->speed;
@@ -75,7 +88,11 @@ uint16_t paddle_frame(paddle_t *p, int dir, int lx, int32_t dx, int32_t counts) 
         p->aiming = false;
         p->aim_was = 0;
     }
-    if (at != was) at = at < p->lo ? p->lo : at > p->hi ? p->hi : at;
+    if (at != was) {
+        const int32_t in = at < p->lo ? p->lo : at > p->hi ? p->hi : at;
+        if (in != at) p->owed = 0;          // (at an end: it turns back at once)
+        at = in;
+    }
     p->at = at;
     return (uint16_t)(at / 256);
 }

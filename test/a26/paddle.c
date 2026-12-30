@@ -85,6 +85,32 @@ int main(void) {
         paddle_frame(&p, 0, 0, -20, 2000);
     }
     CHECK(p.at == 255 * PADDLE_ONE);
+    // the roller: slow steps are small, fast ones further, all of a turn
+    // comes within a few frames, and back is as far as there
+    paddle_start(&p);
+    for (int k = 0; k < 200; k++) at = frame(&p, 0, 0, 0);
+    was = at;
+    paddle_roller(&p, 1);
+    int moves = 0;
+    for (int k = 0; k < 12; k++) {
+        const uint16_t b = at;
+        at = frame(&p, 0, 0, 0);
+        CHECK(at <= b && b - at <= 256);
+        moves += at != b;
+    }
+    CHECK(was - at == 3 * 256 && moves == 3);
+    paddle_roller(&p, -1);
+    for (int k = 0; k < 12; k++) at = frame(&p, 0, 0, 0);
+    CHECK(at == was);
+    paddle_roller(&p, 4);
+    for (int k = 0; k < 20; k++) at = frame(&p, 0, 0, 0);
+    CHECK(was - at == 24 * 256);
+    for (int k = 0; k < 40; k++) paddle_roller(&p, 7), at = frame(&p, 0, 0, 0);
+    CHECK(at == p.lo / 256 && p.owed == 0);
+    paddle_roller(&p, -2);
+    was = at;
+    at = frame(&p, 0, 0, 0);
+    CHECK(at > was);                                        // it turns back at once
     printf(bad ? "paddle: %d wrong\n" : "paddle: all right\n", bad);
     return bad != 0;
 }

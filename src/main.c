@@ -222,6 +222,8 @@ static uint8_t mouse_mid;
 // how far a mouse goes for a paddle's whole turn, in its counts (about 1000 to the inch, most of them)
 static const struct { int32_t counts; const char *name; } mouse_speeds[] = {{2000, "  MOUSE: MEDIUM"}, {1000, "  MOUSE: FAST"}, {4000, "  MOUSE: SLOW"}};
 static uint8_t wheel[2], wheel_wait[2];
+static int8_t wheel_owed[2];                // the roller's steps the wheel hasn't made yet
+static uint8_t rolled;                      // frames since a roller moved, back from 120
 
 static const char *const ctl_names[] = {"  JOYSTICKS", "  PADDLES", "  KEYPADS", "  DRIVING CONTROLLERS"};
 
@@ -373,6 +375,20 @@ static bool controls(void) {
         a26cv_banner(mouse_speeds[st_set.mouse].name);
         if (store_is_open) st_changed();
     }
+    // a Super Action Controller's roller, or the steering wheel: counted only
+    // for the games that have a use for it
+    const bool dials = ctl == A26_PADDLES || ctl == A26_DRIVING;
+    cvf_dials_on(dials);
+    if (rolled) rolled--;
+    for (int k = 0; k < 2; k++) {
+        const int turn = cvf_dial(k);
+        if (turn && dials) {
+            rolled = 120;
+            if (ctl == A26_PADDLES) paddle_roller(&paddle[k], turn);
+            else wheel_owed[k] = (int8_t)(wheel_owed[k] + turn > 6 ? 6 : wheel_owed[k] + turn < -6 ? -6 : wheel_owed[k] + turn);
+        }
+    }
+    arc_dials_t = rolled ? CVF_DIALS_T : 0;
     for (int k = 0; k < 2; k++) {
         const int d = stick[k] & A26_LEFT ? 1 : stick[k] & A26_RIGHT ? -1 : 0;
         if (ctl == A26_PADDLES) {
@@ -391,12 +407,20 @@ static bool controls(void) {
         } else if (wheel_wait[k]) {
             wheel_wait[k]--;
         }
+        if (wheel_owed[k]) {                                // (a step a frame: the game sees each)
+            const int one = wheel_owed[k] > 0 ? 1 : -1;
+            wheel[k] = (uint8_t)((wheel[k] + one) & 3);
+            wheel_owed[k] = (int8_t)(wheel_owed[k] - one);
+        }
         a26_in.wheel[k] = wheel[k];
         a26_in.joy[k] = stick[k];
         a26_in.ctl[k] = ctl;
     }
     a26_in.console = console;
-    return leaving(photo, back) || kb.typed == KEY_ESC;
+    if (!leaving(photo, back) && kb.typed != KEY_ESC) return false;
+    cvf_dials_on(false);
+    arc_dials_t = 0;
+    return true;
 }
 
 // ---- the note: pictures a second, late lists, a frame's time, the speed -----------------

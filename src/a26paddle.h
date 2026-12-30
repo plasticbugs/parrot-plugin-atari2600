@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026 Parrot Cart contributors
 //
-// a26paddle.h -- a 2600 paddle turned by a stick, a USB pad's stick or a
-// mouse, whichever moved last, with no jump from one to the next.
+// a26paddle.h -- a 2600 paddle turned by a stick, a USB pad's stick, a
+// mouse or the Super Action Controller's roller, whichever moved last, with no jump from one to the next.
 //
 // The 2600 times how long the paddle takes to fill a capacitor, and most
 // games stop asking well before the paddle's end. Past the last place a
@@ -17,6 +17,7 @@
 typedef struct {
     int32_t at;                         // 0 (fully right) to 255 * PADDLE_ONE (fully left)
     int32_t lo, hi;                     // what the game can tell apart
+    int32_t owed;                       // of the roller's turn, still to come
     int32_t speed;                      // the stick's, faster the longer it's held
     int32_t aim, aim_was;               // the pad's stick, -2048 to 2047, and where it was when something else moved
     bool aiming, gliding;               // the pad's stick has it, and is on its way to where it points
@@ -29,6 +30,9 @@ typedef struct {
 void paddle_start(paddle_t *p);
 // what the game asked in its last frame: a26_pot[n]'s
 void paddle_reads(paddle_t *p, uint32_t first, uint32_t last, unsigned empty, unsigned full);
+// the roller's steps since the last frame, right positive: faster is further,
+// and the turn is spread over the next few frames
+void paddle_roller(paddle_t *p, int steps);
 // a frame: dir 1 left, -1 right, 0 (a stick); lx a pad's stick (0: none or at
 // rest); dx the mouse's counts, right positive, `counts` of them for the whole
 // turn. Returns the paddle in 1/256ths of a step.
