@@ -11,6 +11,8 @@ tools/armcount/build.sh /tmp/bench.elf test/bench.c src/a26cart.c src/a26cpu.c s
 python3 tools/armcount/armcount.py /tmp/bench.elf --load bench_data=GAME.a26 --lists 180 --from 150 --profile
 ```
 
+`-DBENCH_EVERY=1` after the `--` measures a picture every frame instead.
+
 An ordinary game takes about 70%. The slowest measured take 97% on average
 and go over in some frames. The game keeps its speed then, since lists are
 ready ahead of the TV, and a picture is left out if it falls behind.
