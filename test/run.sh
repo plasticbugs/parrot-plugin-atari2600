@@ -282,7 +282,7 @@ if wanted a2600-game; then                                  # a small program of
     card "MS-DOS FAT32:MBRSPUD:fat32" "$out/test.a26=/Atari 2600/TEST.A26"
     # shellcheck disable=SC2086
     PC_CARD=$out/card-fat32.cdr PC_OPEN="/Atari 2600/TEST.A26" PC_END=12000 \
-        PC_SCRIPT="2500:joy=left+fire 2800:joy= 3000:pad=right+south 3300:pad= 3500:mouse=40,20,1,0 3700:key=5 3800:key= 4000:key=8 4100:key= 4500:key=3 5800:key= 6000:snap=browser 7000:joy=fire 7200:joy=" \
+        PC_SCRIPT="2500:joy=left+fire 2800:joy= 3000:pad=right+south 3300:pad= 3500:mouse=40,20,1,0 3700:key=5 3800:key= 4000:key=8 4100:key= 4200:key=9 4300:key= 4500:key=3 5800:key= 6000:snap=browser 7000:joy=fire 7200:joy=" \
         run a2600-game "$kit/src" $lib2600 'usb: the port is a host' 'note "2600 [0-9]*/s' 'psg 80' 'back to the menu'
 fi
 if wanted a2600-list; then                                  # the browser, from no pictures: three games, one in a zip in a folder, one spoiled

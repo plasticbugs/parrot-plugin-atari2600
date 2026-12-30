@@ -245,6 +245,9 @@ void read_controls(void) {
 
 // Keep this picture, and back to the browser: a press, and a key held for a second.
 static bool photo_was;
+// Flicker: as the game has it at 60 pictures a second. At 30 it would be
+// slow, so it's held still there. Or keypad 9's choice, for every game.
+static enum { FLICKER_AUTO, FLICKER_STILL, FLICKER_AS_IS } flicker;
 static uint32_t back_since;
 static bool back_on, back_told, shot_sent;
 static void next_colours(void) {
@@ -262,6 +265,7 @@ static bool leaving(bool photo, bool back) {
         if (!big || st_why || st_full) {
             a26cv_banner(st_full || st_why == ST_FULL ? "  NO ROOM ON THE CARD" : "  THE CARD CAN'T BE WRITTEN TO");
         } else if (f) {
+            a26cv_steady = true;                            // (a still needs what's drawn in turns)
             pic_take(f);
             shot_begin(playing, true);
             shot_sent = true;
@@ -335,7 +339,8 @@ static bool controls(void) {
             a26cv_start();
             a26cv_banner(a26_cart.type == A26_32IN1 ? "  THE CART'S NEXT GAME" : "  POWER OFF AND ON");
         } else if (pressed == 9) {
-            a26cv_steady = !a26cv_steady;
+            flicker = a26cv_steady ? FLICKER_AS_IS : FLICKER_STILL;
+            a26cv_steady = flicker == FLICKER_STILL;
             a26cv_banner(a26cv_steady ? "  FLICKER HELD STILL" : "  FLICKER AS IT IS");
         }
     }
@@ -443,7 +448,10 @@ static void play(void) {
         if (credit > TV_LINES * 2 && rate.behind < 255) rate.behind++;
         a26_rate_step(&rate, cvf_frames(), time_us_32());
         if (credit > TV_LINES * 4) credit = TV_LINES;       // far behind: the game slows down instead
-        if (controls()) return;
+        const bool left = controls();
+        // (always still in the browser)
+        a26cv_steady = left || (flicker == FLICKER_AUTO ? rate.every != 1 : flicker == FLICKER_STILL);
+        if (left) return;
         const uint32_t t0 = time_us_32();
         int lines = a26_frame();
         a26cv_frame();
