@@ -18,6 +18,9 @@
 uint8_t __attribute__((aligned(4))) a26cv_px[A26_W * A26_ROWS];
 arc_screen_t a26cv_screen;
 bool a26cv_pal, a26cv_steady = true;
+uint8_t a26cv_every = A26CV_EVERY;
+static uint8_t since;                   // frames since the last picture
+static uint8_t gone = A26CV_EVERY;      // and between it and the one before
 static a26snd_t snd;
 static arc_heal_t heal;
 static bool quiet;
@@ -683,8 +686,13 @@ HOT void a26cv_picture(void) {
     static const uint8_t __attribute__((aligned(4))) none[A26_W];
     static const uint8_t from[3][8] = {{0, 0, 1, 2, 2, 3, 4, 4}, {5, 6, 6, 7, 8, 8, 9, 10}, {10, 11, 12, 12, 13, 14, 14, 15}};
     int have[4] = {-1, -1, -1, -1};
-    a26cv_look();
-    if (banner_left && (banner_left -= banner_left > A26CV_EVERY ? A26CV_EVERY : banner_left) == 0) all_again = true;
+    static uint8_t owed;                                    // (the look is for every 2nd frame, however many pictures there are)
+    if ((owed += gone) >= A26CV_EVERY) {
+        owed = 0;
+        a26cv_look();
+    }
+    const uint8_t step = gone < A26CV_EVERY ? gone : A26CV_EVERY;
+    if (banner_left && (banner_left -= banner_left > step ? step : banner_left) == 0) all_again = true;
     for (int r = 0; r < ARC_H; r++) {
         if (banner_left && r >= 184) break;                 // the message's row
         const int y = row_src[r];
@@ -757,11 +765,11 @@ HOT void a26cv_picture(void) {
 }
 
 bool a26cv_want_picture(void) {
-    static uint8_t since;
     static bool longer;
     if (since < 255) since++;
-    // (flicker as it is: 2 frames and 3 in turns, so that what's drawn in turns has its turn)
-    if (since < A26CV_EVERY + (longer && !a26cv_steady) || (arc_heal_busy(&heal, &a26cv_screen) && since < A26CV_SKIP)) return false;
+    // (flicker as it is, with a picture every 2nd frame: 2 frames and 3 in turns, so that what's drawn in turns has its turn)
+    if (since < a26cv_every + (longer && !a26cv_steady && a26cv_every > 1) || (arc_heal_busy(&heal, &a26cv_screen) && since < A26CV_SKIP)) return false;
+    gone = since;
     since = 0;
     longer = !longer;
     return true;

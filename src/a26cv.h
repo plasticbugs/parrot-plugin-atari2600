@@ -19,12 +19,13 @@
 #include "a26.h"
 #include "arcade/arcscreen.h"
 
-#define A26CV_EVERY 2           // TV frames from one picture to the next, at least
+#define A26CV_EVERY 2           // TV frames from one picture to the next, at least, in a game with no time for more
 #define A26CV_SKIP  4           // and at most, while the console still waits for the last one's bytes
 
 extern uint8_t a26cv_px[A26_W * A26_ROWS];
 extern arc_screen_t a26cv_screen;
 extern bool a26cv_pal;          // the game's picture is a PAL one (by its lines)
+extern uint8_t a26cv_every;     // 1: a picture every frame, or A26CV_EVERY (at the start)
 extern bool a26cv_steady;       // hold flickering sprites still (true at the start)
 // 0: the game's own (at the start), 1 and 2: every hue one step on, or back,
 // 3: PAL colours for a game with NTSC's lines, or the other way round

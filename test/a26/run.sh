@@ -19,6 +19,11 @@ ${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sani
     -I"$kit/src" "$kit/test/a26/paddle.c" "$kit/src/a26paddle.c" -o "$out/paddle"
 [ "$1" = build ] || "$out/paddle"
 
+# 60 pictures a second or 30 (rate.c)
+${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$kit/src" "$kit/test/a26/rate.c" -o "$out/rate"
+[ "$1" = build ] || "$out/rate"
+
 # the small snprintf (fmt.c)
 ${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -Wno-format-truncation -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$kit/src" "$kit/test/a26/fmt.c" -o "$out/fmt"

@@ -72,6 +72,7 @@ void st_trying(uint32_t crc);
 // ---- the writes: each call is one sector at most (now and then a new file).
 // false: nothing left to do. now: also what could wait a little (the state).
 bool st_step(bool now);
+bool st_busy(void);             // st_step(false) has something to do
 void st_finish(void);                   // all of it (on the way back to the menu)
 
 // ---- GAMES.DAT: *n records in the room it returns; and written back

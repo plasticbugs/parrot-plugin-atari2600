@@ -28,6 +28,7 @@
 
 #include "pico/stdlib.h"
 
+#include "a26rate.h"
 #include "a26.h"
 #include "a26cv.h"
 #include "a26main.h"
@@ -52,6 +53,7 @@ static size_t len;
 static bool pending;            // a list made, not taken yet
 static uint32_t list_seen;      // cvf_frames() when the last list was made
 static arc_late_t late;
+static bool worked;             // feed() made a list
 
 static void publish(void) {
     if (cvf_publish(list, len)) {
@@ -68,6 +70,7 @@ void feed(void) {
     if (pending) publish();
     if (!pending && cvf_frames() != list_seen) {
         list_seen = cvf_frames();
+        worked = true;
         len = a26cv_list(list);
         pending = true;
         publish();
@@ -402,6 +405,8 @@ static void note_update(uint32_t pictures, uint32_t frames, uint32_t due, uint32
     cvf_note(note);
 }
 
+static a26_rate_t rate;                 // 60 pictures a second, or 30 (a26rate.h)
+
 // a TV frame's time in the 2600's lines
 #define TV_LINES 262
 
@@ -422,13 +427,21 @@ static void play(void) {
     // it has: a PAL game's 312 lines come 50 times a second, as they should.
     int32_t credit = 0;
     uint32_t tv = cvf_frames();
+    a26_rate_start(&rate, cvf_frames(), time_us_32());
     uint32_t sec_t = time_us_32(), sec_pictures = 0, sec_frames = 0, sec_lines = 0, sec_tv = tv, sec_us = 0;
     for (;;) {
+        const uint32_t w = time_us_32();
+        worked = false;
         feed();
         const uint32_t now = cvf_frames();
         credit += (int32_t)(now - tv) * TV_LINES;
         tv = now;
-        if (credit <= 0) continue;                          // ahead of the TV: wait for it
+        if (credit <= 0) {                                  // ahead of the TV: wait for it
+            if (!worked) rate.idle += time_us_32() - w;
+            continue;
+        }
+        if (credit > TV_LINES * 2 && rate.behind < 255) rate.behind++;
+        a26_rate_step(&rate, cvf_frames(), time_us_32());
         if (credit > TV_LINES * 4) credit = TV_LINES;       // far behind: the game slows down instead
         if (controls()) return;
         const uint32_t t0 = time_us_32();
@@ -440,8 +453,13 @@ static void play(void) {
         sec_lines += (uint32_t)lines;
         sec_us += time_us_32() - t0;
         sec_frames++;
+        // (something on its way to the card: every 2nd frame is for that)
+        a26cv_every = store_is_open && (shot_busy() || st_busy()) ? A26CV_EVERY : rate.every;
         if (credit <= TV_LINES && a26cv_want_picture()) {
+            const uint32_t t1 = time_us_32();
             a26cv_picture();
+            rate.pic += time_us_32() - t1;
+            rate.pics++;
             sec_pictures++;
         } else if (store_is_open) {
             shot_step();                                    // (a picture on its way to the card)

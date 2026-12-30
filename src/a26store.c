@@ -398,6 +398,8 @@ bool st_step(bool now) {
     }
     return false;
 }
+// is there something st_step(false) would do?
+bool st_busy(void) { return R && !st_why && fs->write && (try_dirty || state_job >= 0 || put_job != -1); }
 void st_finish(void) {
     if (!R) return;
     if (put_job == -2) put_job = -1;    // (not begun: let it go)

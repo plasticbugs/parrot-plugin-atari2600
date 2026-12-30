@@ -26,6 +26,9 @@ static void bench_list(void) {
         a26_load(bench_data, z, work);
         a26cv_init();
         a26cv_start();
+#ifdef BENCH_EVERY
+        a26cv_every = BENCH_EVERY;
+#endif
         a26_out = a26cv_px;
     }
     frame++;

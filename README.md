@@ -44,9 +44,9 @@ The picture keeps the shape it has on a TV, with a thin black border at each sid
 
 ## How it differs from a real 2600
 
-- The picture comes up to 30 times a second. The game itself runs at full speed.
+- The picture comes up to 60 times a second, or 30 in games that leave no time for more. The game itself runs at full speed.
 - The 2600's 128 colors become the ColecoVision's 15, two in each row of 8 pixels. When two big areas would get the same one, the plugin gives one of them another color. Very dark colors can come out black.
-- Many games draw their sprites in turns, so they flicker. At 30 pictures a second some would never show, so the plugin holds them still.
+- Many games draw their sprites in turns, so they flicker. The plugin holds them still, since at 30 pictures a second some would never show.
 - PAL games run at their own 50 frames a second, in PAL colors. Games with more than 192 lines lose plain lines at the edges first, then pairs of lines that look alike are joined.
 - The two voices play as the console's three tones and noise. Sampled speech doesn't play.
 - Games that need the ARM chip in a modern cart (DPC+, CDF and others) don't run. The list says "Can't run".
