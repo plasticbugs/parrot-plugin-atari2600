@@ -531,7 +531,7 @@ static void mk_told(void) {                 // what became of a picture
     if (!sent || shot_busy()) return;
     sent = false;
     if (st_find(sent_crc) < 0 && (st_why || st_full)) toast(st_why == ST_READONLY ? "The card can't be written to" : "No room on the card for pictures");
-    else if (anew && !away && sent_crc == at(cur)->crc) toast("That's its picture now"), anew = 0;
+    else if (anew && !away && sent_crc == at(cur)->crc) toast("New preview picture set"), anew = 0;
 }
 
 // ---- the controls -----------------------------------------------------------------------------

@@ -269,7 +269,7 @@ static bool leaving(bool photo, bool back) {
             pic_take(f);
             shot_begin(playing, true);
             shot_sent = true;
-            a26cv_banner("  THIS IS ITS PICTURE NOW");
+            a26cv_banner("  NEW PREVIEW PICTURE SET");
         }
     }
     photo_was = photo;
