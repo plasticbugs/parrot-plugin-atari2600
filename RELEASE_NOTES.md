@@ -1,8 +1,14 @@
-The Super Action Controller's roller now turns the paddle, in games such as Breakout and Kaboom!.
+Going back to the cart's menu is quick again on a Collectorvision Phoenix. It took about 30 seconds.
 
-- It steers games made for the driving controller too, such as Indy 500. A steering wheel controller should work the same way.
-- We haven't tried it with a real controller yet. If you have one, tell us if it goes the right way and if it's too fast or too slow.
-- When you make a new picture for a game, the message now says "New preview picture set".
+The Super Action Controller's roller has changed too, after its first try on a real one:
+
+- It turns the paddle the right way.
+- A turn goes much further.
+- It has three speeds. Hold one of the controller's two lower buttons for half a second to change it. The cart remembers which you picked.
+
+If you have a Super Action Controller, you can help us get the speed right. Changing the speed also shows how many steps the roller made, such as `R12 L3`. Hold the button once, turn the roller one full turn to the right, hold the button again, and tell us the two numbers.
+
+A mouse, a USB pad and the joystick work as they did.
 
 `TITLES.DAT`, below, hasn't changed. If you have it from an earlier version, keep it.
 
