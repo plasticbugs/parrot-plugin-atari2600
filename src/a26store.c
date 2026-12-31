@@ -22,7 +22,7 @@ typedef struct { uint32_t crc; uint8_t flags, tries; uint16_t stamp; } rec_t;
 typedef struct {
     char magic[4];
     uint32_t id, seq, n, sum, last, stamp;
-    uint8_t view, filter, mouse, pad;
+    uint8_t view, filter, mouse, roller;
     uint32_t check;
 } state_head_t;
 typedef struct { char magic[4]; uint32_t id, crc, tries, check; } try_t;
@@ -316,7 +316,7 @@ static void state_open(void) {
         if (h.seq <= state_seq) continue;
         state_seq = h.seq;
         stamp = h.stamp;
-        st_set = (st_set_t){.view = h.view, .filter = h.filter, .mouse = h.mouse < 3 ? h.mouse : 0, .last = h.last};
+        st_set = (st_set_t){.view = h.view, .filter = h.filter, .mouse = h.mouse < 3 ? h.mouse : 0, .roller = h.roller < 3 ? h.roller : 0, .last = h.last};
         nrec = n;
         memcpy(R->rec, R->image + 512, n * sizeof(rec_t));
         state_at = (uint8_t)!c;
@@ -358,7 +358,7 @@ static void state_step(void) {
         memset(R->image, 0, sizeof R->image);
         memcpy(R->image + 512, R->rec, nrec * sizeof(rec_t));
         state_head_t h = {.magic = {'S', 'T', 'A', '1'}, .id = state_id, .seq = ++state_seq, .n = nrec, .last = st_set.last, .stamp = stamp,
-                          .view = st_set.view, .filter = st_set.filter, .mouse = st_set.mouse};
+                          .view = st_set.view, .filter = st_set.filter, .mouse = st_set.mouse, .roller = st_set.roller};
         h.sum = a26_crc32(R->image + 512, nrec * (uint32_t)sizeof(rec_t));
         h.check = check_of(&h, sizeof h - 4);
         memcpy(R->image, &h, sizeof h);

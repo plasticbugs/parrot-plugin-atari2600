@@ -221,6 +221,12 @@ static paddle_t paddle[2];
 static uint8_t mouse_mid;
 // how far a mouse goes for a paddle's whole turn, in its counts (about 1000 to the inch, most of them)
 static const struct { int32_t counts; const char *name; } mouse_speeds[] = {{2000, "  MOUSE: MEDIUM"}, {1000, "  MOUSE: FAST"}, {4000, "  MOUSE: SLOW"}};
+// how far a step of the roller goes: of the paddle's 256, and in the driving
+// controller's steps. A real Super Action Controller's makes very few of them
+// (half a turn was about one)
+static const struct { uint8_t paddle, wheel; const char *name; } roller_speeds[] = {{24, 2, "MEDIUM"}, {48, 4, "FAST"}, {12, 1, "SLOW"}};
+static uint8_t roller_held;                 // frames one of its two other buttons has been held
+static uint16_t rolled_to[2];               // the steps right and left, since the speed was last shown
 static uint8_t wheel[2], wheel_wait[2];
 static int8_t wheel_owed[2];                // the roller's steps the wheel hasn't made yet
 static uint8_t rolled;                      // frames since a roller moved, back from 120
@@ -379,13 +385,29 @@ static bool controls(void) {
     // for the games that have a use for it
     const bool dials = ctl == A26_PADDLES || ctl == A26_DRIVING;
     cvf_dials_on(dials);
+    // its two other buttons (4 and 8 on the keypad's lines, which no key is), held half a second: the roller's speed
+    uint8_t j1, f1, lines1;
+    cvf_input(&j1, &f1, &lines1);
+    const uint8_t l1 = lines1 & 15, l2 = lines & 15;
+    if (!dials || (l1 != 4 && l1 != 8 && l2 != 4 && l2 != 8)) {
+        roller_held = 0;
+    } else if (roller_held < 30 && ++roller_held == 30) {
+        static char str[40];
+        st_set.roller = (uint8_t)((st_set.roller + 1) % 3);
+        snprintf(str, sizeof str, "  ROLLER: %s  R%u L%u", roller_speeds[st_set.roller].name, rolled_to[0] % 1000u, rolled_to[1] % 1000u);
+        rolled_to[0] = rolled_to[1] = 0;
+        a26cv_banner(str);
+        if (store_is_open) st_changed();
+    }
     if (rolled) rolled--;
     for (int k = 0; k < 2; k++) {
         const int turn = cvf_dial(k);
         if (turn && dials) {
             rolled = 120;
-            if (ctl == A26_PADDLES) paddle_roller(&paddle[k], turn);
-            else wheel_owed[k] = (int8_t)(wheel_owed[k] + turn > 6 ? 6 : wheel_owed[k] + turn < -6 ? -6 : wheel_owed[k] + turn);
+            rolled_to[turn < 0] = (uint16_t)(rolled_to[turn < 0] + (turn < 0 ? -turn : turn));
+            const int to = wheel_owed[k] + turn * roller_speeds[st_set.roller].wheel;
+            if (ctl == A26_PADDLES) paddle_roller(&paddle[k], turn, roller_speeds[st_set.roller].paddle);
+            else wheel_owed[k] = (int8_t)(to > 12 ? 12 : to < -12 ? -12 : to);
         }
     }
     arc_dials_t = rolled ? CVF_DIALS_T : 0;

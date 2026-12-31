@@ -41,7 +41,7 @@ enum { ST_FAV = 1, ST_NOPIC = 2, ST_PLAYED = 4, ST_TINT1 = 8, ST_TINT2 = 16, ST_
 enum { ST_OK, ST_READONLY, ST_FULL };                   // why nothing (more) is kept
 
 typedef struct { uint32_t clus, size, name, crc; } st_game_t;       // GAMES.DAT's record
-typedef struct { uint8_t view, filter, mouse; uint32_t last; } st_set_t;
+typedef struct { uint8_t view, filter, mouse, roller; uint32_t last; } st_set_t;
 
 // fs: mounted, with a writer or without. room: ST_ROOM bytes. salt: any number
 // that differs from run to run. It makes nothing. (Every sector goes through

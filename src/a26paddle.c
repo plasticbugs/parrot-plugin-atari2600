@@ -43,11 +43,7 @@ void paddle_reads(paddle_t *p, uint32_t first, uint32_t last, unsigned empty, un
     p->reads[0] = p->whole[0] = false;
 }
 
-void paddle_roller(paddle_t *p, int steps) {
-    const int n = steps < 0 ? -steps : steps;
-    // (slowly 3 of the paddle's 256 a step, and up to 7: across the screen in half a turn of the thumb)
-    p->owed -= steps * (2 + (n < 5 ? n : 5)) * PADDLE_ONE;
-}
+void paddle_roller(paddle_t *p, int steps, int each) { p->owed -= steps * each * PADDLE_ONE; }
 
 uint16_t paddle_frame(paddle_t *p, int dir, int lx, int32_t dx, int32_t counts) {
     const int32_t was = p->at;

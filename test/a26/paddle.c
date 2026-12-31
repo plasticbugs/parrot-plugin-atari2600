@@ -85,29 +85,29 @@ int main(void) {
         paddle_frame(&p, 0, 0, -20, 2000);
     }
     CHECK(p.at == 255 * PADDLE_ONE);
-    // the roller: slow steps are small, fast ones further, all of a turn
-    // comes within a few frames, and back is as far as there
+    // the roller: a step goes as far as it's told, all of it comes within a
+    // few frames and none of them jumps, and back is as far as there
     paddle_start(&p);
     for (int k = 0; k < 200; k++) at = frame(&p, 0, 0, 0);
-    was = at;
-    paddle_roller(&p, 1);
-    int moves = 0;
-    for (int k = 0; k < 12; k++) {
-        const uint16_t b = at;
-        at = frame(&p, 0, 0, 0);
-        CHECK(at <= b && b - at <= 256);
-        moves += at != b;
+    static const int each[] = {12, 24, 48};
+    for (int j = 0; j < 3; j++) {
+        was = at;
+        paddle_roller(&p, 1, each[j]);
+        int moves = 0;
+        for (int k = 0; k < 16; k++) {
+            const uint16_t b = at;
+            at = frame(&p, 0, 0, 0);
+            CHECK(at <= b && b - at <= each[j] * 256 / 3 + 1);
+            moves += at != b;
+        }
+        CHECK(was - at == each[j] * 256 && moves >= 4 && moves <= 12);
+        paddle_roller(&p, -1, each[j]);
+        for (int k = 0; k < 16; k++) at = frame(&p, 0, 0, 0);
+        CHECK(at == was);
     }
-    CHECK(was - at == 3 * 256 && moves == 3);
-    paddle_roller(&p, -1);
-    for (int k = 0; k < 12; k++) at = frame(&p, 0, 0, 0);
-    CHECK(at == was);
-    paddle_roller(&p, 4);
-    for (int k = 0; k < 20; k++) at = frame(&p, 0, 0, 0);
-    CHECK(was - at == 24 * 256);
-    for (int k = 0; k < 40; k++) paddle_roller(&p, 7), at = frame(&p, 0, 0, 0);
+    for (int k = 0; k < 40; k++) paddle_roller(&p, 7, 48), at = frame(&p, 0, 0, 0);
     CHECK(at == p.lo / 256 && p.owed == 0);
-    paddle_roller(&p, -2);
+    paddle_roller(&p, -2, 24);
     was = at;
     at = frame(&p, 0, 0, 0);
     CHECK(at > was);                                        // it turns back at once

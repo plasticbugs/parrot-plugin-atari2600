@@ -30,9 +30,9 @@ typedef struct {
 void paddle_start(paddle_t *p);
 // what the game asked in its last frame: a26_pot[n]'s
 void paddle_reads(paddle_t *p, uint32_t first, uint32_t last, unsigned empty, unsigned full);
-// the roller's steps since the last frame, right positive: faster is further,
-// and the turn is spread over the next few frames
-void paddle_roller(paddle_t *p, int steps);
+// the roller's steps since the last frame, right positive, each of them
+// `each` of the paddle's 256, spread over the next few frames
+void paddle_roller(paddle_t *p, int steps, int each);
 // a frame: dir 1 left, -1 right, 0 (a stick); lx a pad's stick (0: none or at
 // rest); dx the mouse's counts, right positive, `counts` of them for the whole
 // turn. Returns the paddle in 1/256ths of a step.
