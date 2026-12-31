@@ -310,12 +310,12 @@ if wanted a2600-drive; then                                 # Atari's driving co
     python3 "$kit/test/a26/mkrom.py" "$out/paddles.a26" paddles
     card "MS-DOS FAT32:MBRSPUD:fat32" "$out/paddles.a26=/Atari 2600/PADDLES.A26"
     knob() { python3 -I "$kit/test/a26/knob.py" "$@"; }
-    # up and down alone do nothing. 12 steps show what it is and move nothing, then 4 go a quarter of a turn (71 rows), with
+    # up and down alone do nothing. 14 steps show what it is and move nothing, then 4 go a quarter of a turn (71 rows), with
     # bounces too. Each way to change the speed. A knob in port 2 is the second paddle. The keypad
     # of port 2 does for it, only when it's known. Left on the stick: it's a joystick again
     # shellcheck disable=SC2086
     PC_CARD=$out/card-fat32.cdr PC_OPEN="/Atari 2600/PADDLES.A26" PC_END=17000 \
-        PC_SCRIPT="2900:snap=d0 3000:joy=up 3100:joy= 3150:joy=down 3250:joy= 3300:joy=up 3400:joy= 3500:joy=down 3600:joy= 3650:key2=5 3750:key2= 3800:snap=d1 $(knob 4000 12 50) 4700:snap=d2 $(knob 5000 4 80) 5700:snap=d3 $(knob 6000 -4 80 bounce) 6700:snap=d4 7000:keydown=10 7100:keyup=10 7200:snap=d5 $(knob 7300 4 80) 7900:snap=d6 $(knob 8000 -4 80) 8600:pad=rs 8700:pad= 8800:snap=d7 $(knob 9000 4 80) 9600:snap=d8 9700:key=x 10400:key= 10450:snap=d9 $(knob joy2 11000 12 50) 11800:snap=d10 $(knob joy2 12000 4 80) 12700:snap=d11 12750:key2=5 12850:key2= 12900:snap=k5 13000:joy=left 13100:joy= 13120:key2=6 13220:key2= 13300:snap=d12 13400:snap=k6 $(knob 13500 4 80) 14200:snap=d13" \
+        PC_SCRIPT="2900:snap=d0 3000:joy=up 3100:joy= 3150:joy=down 3250:joy= 3300:joy=up 3400:joy= 3500:joy=down 3600:joy= 3650:key2=5 3750:key2= 3800:snap=d1 $(knob 3900 14 50) 4700:snap=d2 $(knob 5000 4 80 from=2) 5700:snap=d3 $(knob 6000 -4 80 bounce from=2) 6700:snap=d4 7000:keydown=10 7100:keyup=10 7200:snap=d5 $(knob 7300 4 80 from=2) 7900:snap=d6 $(knob 8000 -4 80 from=2) 8600:pad=rs 8700:pad= 8800:snap=d7 $(knob 9000 4 80 from=2) 9600:snap=d8 9700:key=x 10400:key= 10450:snap=d9 $(knob joy2 10900 14 50) 11800:snap=d10 $(knob joy2 12000 4 80 from=2) 12700:snap=d11 12750:key2=5 12850:key2= 12900:snap=k5 13000:joy=left 13100:joy= 13120:key2=6 13220:key2= 13300:snap=d12 13400:snap=k6 $(knob 13500 4 80 from=2) 14200:snap=d13" \
         run a2600-drive "$kit/src" $lib2600 'back to the menu'
     python3 -I "$kit/test/a26/seen.py" "$out/a2600-drive" d0:90:181-181 d1= d1:90:181-181 "d2=DRIVING CONTROLLER: MEDIUM" d2:90:176-176 \
         d3:90:109-111 d4:90:181-181 "d5=DRIVING CONTROLLER: FAST" d6:90:38-40 "d7=DRIVING CONTROLLER: SLOW" d7:90:176-176 d8:90:145-147 \

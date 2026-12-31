@@ -6,16 +6,18 @@
 // goes through none, down, both and up (to the right; the other way round to
 // the left), 16 steps a turn. It turns for ever.
 //
-// Nothing else says what it is, so it has to show it: 12 steps the same way,
-// each soon after the last. A joystick can't have up and down both on. Two of
-// them on a Y adapter can, but not in that order three times running, each
-// step within a tenth of a second. The left and right lines aren't wired in a driving
-// controller, so either of them says it's something else.
+// Nothing else says what it is, so it has to show it: 14 steps the same way,
+// each within a tenth of a second of the last. A joystick can't have up and
+// down both on. Two of them on a Y adapter can, but hardly ever in that order
+// that many times running: about once in 800,000 tries of ten seconds each, with
+// one going only up and the other only down (test/a26/drive.c). The left and
+// right lines aren't wired in a driving controller, so either of them says
+// it's something else.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 
-#define DRIVE_KNOWN 12                  // steps the same way that show what it is
+#define DRIVE_KNOWN 14                  // steps the same way that show what it is
 #define DRIVE_QUICK 6                   // and the TV frames each of them may take
 #define DRIVE_FRESH 12                  // TV frames after a step that the turn is taken to go on
 typedef struct {

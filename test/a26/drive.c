@@ -13,6 +13,10 @@ static int bad;
 enum { UP = 1, RIGHT = 2, DOWN = 4, LEFT = 8 };
 static const uint8_t knob[4] = {0, DOWN, UP | DOWN, UP};     // to the right
 
+// (its own, so that every system has the same numbers)
+static uint32_t seed = 2654435761u;
+static uint32_t rnd(void) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed >> 4; }
+
 static int look(drive_t *d, uint8_t held) { drive_see(d, (uint8_t)~held & 15); return drive_steps(d); }
 static uint8_t at(double turned) { return knob[(int)(turned + 4000) & 3]; }
 
@@ -24,7 +28,7 @@ static int spin(drive_t *d, double *turned, double by, int frames, int bounce, i
         *turned = from + by * k / frames;
         double t = *turned;
         // (a contact that bounces, just after a step: this look finds it open again)
-        if (bounce && (int)(t + 4000) != (int)(from + by * (k - 1) / frames + 4000) && rand() % 3 == 0) t = from + by * (k - 1) / frames;
+        if (bounce && (int)(t + 4000) != (int)(from + by * (k - 1) / frames + 4000) && rnd() % 3 == 0) t = from + by * (k - 1) / frames;
         const int s = look(d, at(t));
         if (s * by < 0) *wrong += abs(s);
         all += s;
@@ -43,11 +47,11 @@ int main(void) {
     drive_t d = {0};
     double t = 0.5;
     int wrong = 0;
-    // it's known after 12 steps, and nothing moves before that
+    // it's known after 14 steps, and nothing moves before that
     turn(&d, &t, 40, 400, 0, &wrong);
     CHECK(!d.known);                                        // (slower than that isn't enough)
-    CHECK(turn(&d, &t, 11, 50, 0, &wrong) == 0 && !d.known);
-    CHECK(turn(&d, &t, 12, 50, 0, &wrong) == 0 && d.known);
+    CHECK(turn(&d, &t, 13, 58, 0, &wrong) == 0 && !d.known);
+    CHECK(turn(&d, &t, 14, 58, 0, &wrong) == 0 && d.known);
     // each step counts, both ways, from very slow to one a frame, bounces or not
     for (int frames = 32; frames <= 16 * 60; frames *= 2)
         for (int b = 0; b < 2; b++) {
@@ -75,18 +79,17 @@ int main(void) {
     CHECK(!d.known && look(&d, UP) == 0 && look(&d, 0) == 0);
 
     // not one of these is a driving controller. A joystick: any of its nine places, for any time
-    srand(1);
     d = (drive_t){0};
     static const uint8_t stick[9] = {0, UP, DOWN, LEFT, RIGHT, UP | LEFT, UP | RIGHT, DOWN | LEFT, DOWN | RIGHT};
     int found = 0;
     for (int k = 0; k < 4000000; k++) {
-        const uint8_t s = stick[rand() % 9];
-        for (int n = rand() % 4; n >= 0; n--) found += look(&d, s) != 0 || d.known;
+        const uint8_t s = stick[rnd() % 9];
+        for (int n = rnd() % 4; n >= 0; n--) found += look(&d, s) != 0 || d.known;
     }
     CHECK(!found);
     // only up and down, as fast as it goes
     d = (drive_t){0};
-    for (int k = 0; k < 4000000; k++) found += look(&d, stick[rand() % 3]) != 0 || d.known;
+    for (int k = 0; k < 4000000; k++) found += look(&d, stick[rnd() % 3]) != 0 || d.known;
     CHECK(!found);
     // two sticks on a Y adapter, both busy: up and down come together
     d = (drive_t){0};
@@ -94,8 +97,8 @@ int main(void) {
     uint8_t a = 0, b = 0;
     int an = 0, bn = 0, games = 0;
     for (long k = 0; k < 60L * 3600 * 100; k++) {           // 100 hours of it
-        if (--an < 0) a = stick[rand() % 9], an = 4 + rand() % 20;
-        if (--bn < 0) b = stick[rand() % 9], bn = 4 + rand() % 20;
+        if (--an < 0) a = stick[rnd() % 9], an = 4 + rnd() % 20;
+        if (--bn < 0) b = stick[rnd() % 9], bn = 4 + rnd() % 20;
         const bool was = d.known;
         look(&d, a | b);
         both += ((a | b) & 5) == 5;
@@ -108,17 +111,17 @@ int main(void) {
     int taken = 0;
     for (int n = 0; n < 200000; n++, tries++) {
         d = (drive_t){0};
-        int ta = rand() % 30, tb = rand() % 30, k = 0;
+        int ta = rnd() % 30, tb = rnd() % 30, k = 0;
         bool ua = false, ub = false;
         for (; k < 600 && !d.known; k++) {                  // 10 seconds
-            if (--ta < 0) ua = !ua, ta = 5 + rand() % 20;
-            if (--tb < 0) ub = !ub, tb = 5 + rand() % 20;
+            if (--ta < 0) ua = !ua, ta = 5 + rnd() % 20;
+            if (--tb < 0) ub = !ub, tb = 5 + rnd() % 20;
             look(&d, (uint8_t)((ua ? UP : 0) | (ub ? DOWN : 0)));
         }
         taken += d.known;
     }
     printf("one only up and one only down, over and over: taken for a knob in %d of %ld ten seconds\n", taken, tries);
-    CHECK(taken == 0);
+    CHECK(taken <= 2);                                      // (about 1 in 800,000. Then a message comes up, and left or right ends it)
     printf(bad ? "drive: %d wrong\n" : "drive: all right\n", bad);
     return bad != 0;
 }
