@@ -2,7 +2,9 @@ Keypad 7 now goes through every kind of controller. It used to stop at the keypa
 
 Choosing the keypads could also jump straight back to a joystick if you had pushed the stick up earlier. That's fixed.
 
-The README now says how to use Atari's own driving controller, and what to use in place of Atari's paddles, which can't work in the console's ports.
+Atari's driving controller now works as a paddle, and steers Indy 500 with nothing to set. Give the knob a quick turn, all the way around, and the cart knows it. We haven't tried this with a real one yet, so tell us how it feels: how far a turn goes, and whether right goes right.
+
+Atari's paddles can't work in the console's ports. The README says why, and what to use.
 
 Everything else works as it did in 0.1.3.
 

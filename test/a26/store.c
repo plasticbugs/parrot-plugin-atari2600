@@ -120,7 +120,7 @@ static void later(void) {                                   // the player's pict
     put(0x111, 2, true);
     st_set_flags(0x333, ST_PLAYED, 0);
     st_set_flags(0x111, 0, ST_FAV);
-    st_set = (st_set_t){.view = 2, .filter = 1, .mouse = 1, .last = 0x333};
+    st_set = (st_set_t){.view = 2, .filter = 1, .mouse = 1, .roller = 2, .drive = 1, .last = 0x333};
     st_changed();
     drain();
     put(0x333, 3, false);
@@ -143,7 +143,7 @@ static void after_later(bool whole) {
     CHECK(st_yours(st_find(0x111)) == (w == 2), "whose picture it is");
     CHECK(v == 0 || v == 3, "the second picture (%d)", v);
     const bool was = st_flags(0x111) == ST_FAV && st_flags(0x333) == 0 && st_set.last == 0;
-    const bool is = st_flags(0x111) == 0 && st_flags(0x333) == ST_PLAYED && st_set.last == 0x333 && st_set.view == 2 && st_set.mouse == 1;
+    const bool is = st_flags(0x111) == 0 && st_flags(0x333) == ST_PLAYED && st_set.last == 0x333 && st_set.view == 2 && st_set.mouse == 1 && st_set.roller == 2 && st_set.drive == 1;
     CHECK(was || is, "a state that's neither the old one nor the new one");
     if (whole) CHECK(w == 2 && v == 3 && is, "it isn't all there");
 }

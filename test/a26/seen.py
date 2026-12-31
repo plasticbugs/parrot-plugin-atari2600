@@ -7,6 +7,7 @@
     NAME=           it has no message
     tone:MS-MS      the plugin played a tone all that time
     quiet:MS-MS     it played none
+    NAME:X:A-B      the colour at X down the picture NAME.png changes A to B rows from row 8
 """
 import os
 import re
@@ -44,6 +45,11 @@ for check in sys.argv[2:]:
     if m:
         seen = [on for ms, on in psg if int(m[2]) <= ms <= int(m[3])]
         ok, got = seen and all(on == (m[1] == "tone") for on in seen), f"{sum(seen)} of {len(seen)} frames with a tone"
+    elif re.fullmatch(r"\w+:\d+:\d+-\d+", check):
+        name, x, span = check.split(":")
+        col = [row[int(x)] for row in png256.read(f"{out}/{name}.png")[2][8:]]
+        got = next((n for n, c in enumerate(col) if c != col[0]), len(col))
+        ok = int(span.split("-")[0]) <= got <= int(span.split("-")[1])
     else:
         name, want = check.split("=", 1)
         got = line(f"{out}/{name}.png")

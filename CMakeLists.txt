@@ -18,7 +18,7 @@ set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_
 set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env SOURCE_DATE_EPOCH=${BUILD_EPOCH})
 
 add_executable(atari_2600 src/main.c src/a26cpu.c src/a26tia.c src/a26cart.c src/a26cv.c src/a26snd.c
-               src/a26paddle.c src/a26pic.c src/a26store.c src/a26lib.c src/a26shot.c src/a26brow.c src/a26fmt.c src/a26zip.c
+               src/a26paddle.c src/a26drive.c src/a26pic.c src/a26store.c src/a26lib.c src/a26shot.c src/a26brow.c src/a26fmt.c src/a26zip.c
                ${PARROTCART_DIR}/lib/arcade/arcscreen.c
                ${PARROTCART_DIR}/lib/arcade/arclist.c)
 target_include_directories(atari_2600 PRIVATE src)
@@ -30,7 +30,7 @@ set_source_files_properties(src/a26tia.c src/a26cv.c PROPERTIES COMPILE_OPTIONS 
 set_source_files_properties(src/a26cpu.c src/a26cart.c ${PARROTCART_DIR}/lib/arcade/arcscreen.c
                             PROPERTIES COMPILE_OPTIONS "-O2;-fno-data-sections")
 set_source_files_properties(src/a26pic.c PROPERTIES COMPILE_OPTIONS "-Os")
-set_source_files_properties(src/main.c src/a26snd.c src/a26paddle.c src/a26store.c src/a26lib.c src/a26shot.c src/a26brow.c src/a26fmt.c src/a26zip.c
+set_source_files_properties(src/main.c src/a26snd.c src/a26paddle.c src/a26drive.c src/a26store.c src/a26lib.c src/a26shot.c src/a26brow.c src/a26fmt.c src/a26zip.c
                             ${PARROTCART_DIR}/sdk/firmware/revc/sdk/cvfont.c
                             ${PARROTCART_DIR}/sdk/firmware/revc/sdplayer/fsro.c
                             ${PARROTCART_DIR}/sdk/firmware/revc/sdk/cvsd.c

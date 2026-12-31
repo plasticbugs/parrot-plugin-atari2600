@@ -32,6 +32,7 @@
 #include "a26rate.h"
 #include "a26.h"
 #include "a26cv.h"
+#include "a26drive.h"
 #include "a26main.h"
 #include "a26paddle.h"
 #include "a26zip.h"
@@ -55,6 +56,7 @@ static bool pending;            // a list made, not taken yet
 static uint32_t list_seen;      // cvf_frames() when the last list was made
 static arc_late_t late;
 static bool worked;             // feed() made a list
+static drive_t drive[2];        // Atari's driving controller, in either port
 
 static void publish(void) {
     if (cvf_publish(list, len)) {
@@ -72,6 +74,11 @@ void feed(void) {
     if (!pending && cvf_frames() != list_seen) {
         list_seen = cvf_frames();
         worked = true;
+        for (int k = 0; k < 2; k++) {       // (every TV frame, whatever the game takes)
+            uint8_t joy, fire, key;
+            (k ? cvf_input2 : cvf_input)(&joy, &fire, &key);
+            drive_see(&drive[k], joy);
+        }
         len = a26cv_list(list);
         pending = true;
         publish();
@@ -231,8 +238,12 @@ static const struct { int32_t counts; const char *name; } mouse_speeds[] = {{200
 static const struct { uint8_t paddle, wheel; const char *name; } roller_speeds[] = {{24, 2, "MEDIUM"}, {48, 4, "FAST"}, {12, 1, "SLOW"}};
 static uint8_t roller_held;                 // frames one of its two other buttons has been held
 static uint16_t rolled_to[2];               // the steps right and left, since the speed was last shown
+// how far a step of Atari's driving controller goes, of the paddle's 256: it
+// makes 16 a turn, so a turn is three quarters of the paddle's
+static const uint8_t drive_speeds[] = {12, 24, 6};
+static bool drive_told, stick_in;           // the message about it was shown. A pad's stick is pressed in
 static uint8_t wheel[2], wheel_wait[2];
-static int8_t wheel_owed[2];                // the roller's steps the wheel hasn't made yet
+static int8_t wheel_owed[2];                // the roller's or the knob's steps the wheel hasn't made yet
 static uint8_t rolled;                      // frames since a roller moved, back from 120
 
 static const char *const ctl_names[] = {"  JOYSTICKS", "  PADDLES", "  KEYPADS", "  DRIVING CONTROLLERS"};
@@ -261,6 +272,11 @@ void read_controls(void) {
     // (the keyboard's part goes in as the console's own controller's)
     in.console_held |= kb.held;
     if (in.console_key < 0) in.console_key = kb.digit;
+    // (Atari's driving controller has no keypad: the one in port 2 does for it)
+    if (in.console_key < 0 && drive[0].known && a26_in.ctl[0] != A26_KEYPAD) {
+        cvf_input2(&joy, &fire, &lines);
+        in.console_key = (int8_t)cvin_decode_key(lines);
+    }
     cvin_update(&in);
 }
 
@@ -368,6 +384,7 @@ static bool controls(void) {
             a26cv_banner(a26cv_steady ? "  FLICKER HELD STILL" : "  FLICKER AS IT IS");
         }
     }
+    bool sticks_in = false;
     int lx[2] = {0, 0};                                     // a pad's left stick: where the paddle is
     int32_t dx = 0;                                         // the mouse, up to this very frame
     for (int n = 0; n < CVUSB_PAD_MAX; n++) {
@@ -381,8 +398,14 @@ static bool controls(void) {
         stick[who] |= dirs_of(cvusb_pad_dirs(&p));
         if (p.buttons & (GP_SOUTH | GP_EAST | GP_WEST | GP_NORTH)) stick[who] |= A26_FIRE;
         lx[who] = p.lx;
+        sticks_in |= p.buttons & (GP_LSTICK | GP_RSTICK);
     }
-    bool mouse_key = kb.typed == 'm' || kb.typed == 'M';
+    // Atari's driving controller, in a game for paddles or for it: M and a pad's stick pressed in are its speed then
+    const bool dials = ctl == A26_PADDLES || ctl == A26_DRIVING;
+    const bool driven = dials && (drive[0].known || drive[1].known);
+    const bool m_key = kb.typed == 'm' || kb.typed == 'M';
+    bool drive_key = driven && (m_key || (sticks_in && !stick_in)), mouse_key = m_key && !driven;
+    stick_in = sticks_in;
     cvmouse_t m;
     if (cvusb_mouse(&m)) {
         dx = m.dx;
@@ -399,7 +422,6 @@ static bool controls(void) {
     }
     // a Super Action Controller's roller, or the steering wheel: counted only
     // for the games that have a use for it
-    const bool dials = ctl == A26_PADDLES || ctl == A26_DRIVING;
     cvf_dials_on(dials);
     // its two other buttons (4 and 8 on the keypad's lines, which no key is), held half a second: the roller's speed
     uint8_t j1, f1, lines1;
@@ -407,7 +429,10 @@ static bool controls(void) {
     const uint8_t l1 = lines1 & 15, l2 = lines & 15;
     if (!dials || (l1 != 4 && l1 != 8 && l2 != 4 && l2 != 8)) {
         roller_held = 0;
-    } else if (roller_held < 30 && ++roller_held == 30) {
+    } else if (roller_held < 30 && ++roller_held == 30 && driven) {
+        drive_key = true;
+    } else if (roller_held == 30 && !driven) {
+        roller_held = 31;                                   // (once)
         static char str[40];
         st_set.roller = (uint8_t)((st_set.roller + 1) % 3);
         snprintf(str, sizeof str, "  ROLLER: %s  R%u L%u", roller_speeds[st_set.roller].name, rolled_to[0] % 1000u, rolled_to[1] % 1000u);
@@ -415,6 +440,16 @@ static bool controls(void) {
         a26cv_banner(str);
         if (store_is_open) st_changed();
     }
+    if (drive_key) {
+        st_set.drive = (uint8_t)((st_set.drive + 1) % 3);
+        if (store_is_open) st_changed();
+    }
+    if (drive_key || (driven && !drive_told)) {
+        static char str[40];
+        snprintf(str, sizeof str, "  DRIVING CONTROLLER: %s", ctl == A26_PADDLES ? roller_speeds[st_set.drive].name : "FOUND");
+        a26cv_banner(str);
+    }
+    drive_told = driven;
     if (rolled) rolled--;
     for (int k = 0; k < 2; k++) {
         const int turn = cvf_dial(k);
@@ -425,6 +460,9 @@ static bool controls(void) {
             if (ctl == A26_PADDLES) paddle_roller(&paddle[k], turn, roller_speeds[st_set.roller].paddle);
             else wheel_owed[k] = (int8_t)(to > 12 ? 12 : to < -12 ? -12 : to);
         }
+        const int knob = drive_steps(&drive[k]);
+        if (knob && ctl == A26_PADDLES) paddle_roller(&paddle[k], knob, drive_speeds[st_set.drive]);
+        else if (knob && ctl == A26_DRIVING) wheel_owed[k] = (int8_t)(wheel_owed[k] + (wheel_owed[k] < 12 && wheel_owed[k] > -12 ? knob : 0));
     }
     arc_dials_t = rolled ? CVF_DIALS_T : 0;
     for (int k = 0; k < 2; k++) {
@@ -481,8 +519,9 @@ static a26_rate_t rate;                 // 60 pictures a second, or 30 (a26rate.
 static void play(void) {
     switches = A26_COLOUR;
     plugged = -1;
-    by_seven = false;
+    by_seven = drive_told = false;
     seven = 0;
+    for (int k = 0; k < 2; k++) drive_steps(&drive[k]);     // (turned in the list of games: not this one's)
     cvin_pressed(&in);
     cvin_key(&in);
     memset(&a26_in, 0, sizeof a26_in);

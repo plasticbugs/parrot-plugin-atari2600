@@ -19,6 +19,11 @@ ${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sani
     -I"$kit/src" "$kit/test/a26/paddle.c" "$kit/src/a26paddle.c" -o "$out/paddle"
 [ "$1" = build ] || "$out/paddle"
 
+# Atari's driving controller, and what isn't one (drive.c)
+${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
+    -I"$kit/src" "$kit/test/a26/drive.c" "$kit/src/a26drive.c" -o "$out/drive"
+[ "$1" = build ] || "$out/drive"
+
 # 60 pictures a second or 30 (rate.c)
 ${CC:-cc} -std=gnu11 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined \
     -I"$kit/src" "$kit/test/a26/rate.c" -o "$out/rate"
