@@ -41,7 +41,7 @@ jobs:
         run: |
           # (MAME needs a BIOS: not here. The card examples run on FAT16 and
           # FAT32 images, with dosfstools and mtools; exFAT and GPT need a Mac)
-          NO_MAME=1 test/run.sh a2600 a2600-game a2600-list a2600-open a2600-core
+          NO_MAME=1 test/run.sh a2600 a2600-game a2600-types a2600-list a2600-open a2600-core
 
       - name: lib/'s smoke tests (the MAME cores and helpers)
         run: lib/test.sh
@@ -90,7 +90,7 @@ jobs:
 
       - name: The models alone, for the simulator's pictures to match
         if: runner.os != 'Windows'
-        run: NO_MAME=1 test/run.sh a2600 a2600-game a2600-list a2600-open a2600-core
+        run: NO_MAME=1 test/run.sh a2600 a2600-game a2600-types a2600-list a2600-open a2600-core
 
       - name: The simulator, headless
         run: |

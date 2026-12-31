@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BSD-3-Clause
 # Copyright (c) 2026 Parrot Cart contributors
-"""mkrom.py OUT.a26 [pal] -- a small 2600 program of our own, 4 KB, for the
+"""mkrom.py OUT.a26 [pal|keys] -- a small 2600 program of our own, 4 KB, for the
 tests: a playfield frame, a sprite the stick moves, a second sprite drawn
 in turns with it every other frame (so it flickers), a tone while fire is
-held, and 262 lines a frame (312 with pal)."""
+held, and 262 lines a frame (312 with pal). With keys it reads the left
+keypad controller instead: the tone is for its key 7."""
 import sys
 
 code, labels, fixes = bytearray(), {}, []
@@ -17,6 +18,7 @@ def absolute(op, n): fixes.append((len(code) + 1, n, False)); b(op, 0, 0)
 
 
 pal = len(sys.argv) > 2 and sys.argv[2] == "pal"
+keys = len(sys.argv) > 2 and sys.argv[2] == "keys"
 VSYNC, VBLANK, WSYNC, COLUP0, COLUP1, COLUPF, COLUBK, CTRLPF = 0, 1, 2, 6, 7, 8, 9, 10
 PF0, PF1, PF2, RESP0, RESP1, AUDC0, AUDF0, AUDV0, GRP0, GRP1, HMP0, HMOVE = 13, 14, 15, 16, 17, 0x15, 0x17, 0x19, 0x1B, 0x1C, 0x20, 0x2A
 X, FRAME, LINE = 0x80, 0x81, 0x82
@@ -25,14 +27,16 @@ label("clear")
 b(0x95, 0, 0xCA); branch(0xD0, "clear")             # STA 0,X DEX BNE
 b(0xA9, 60, 0x85, X)
 b(0xA9, 0x1E, 0x85, COLUP0, 0xA9, 0x44, 0x85, COLUP1, 0xA9, 0x0E, 0x85, COLUPF, 0xA9, 1, 0x85, CTRLPF)
+if keys: b(0xA9, 0xF0, 0x8D, 0x81, 2, 0xA9, 0xB0, 0x8D, 0x80, 2)   # SWACNT: outputs, SWCHA: the row of 7, 8 and 9
 label("frame")
 b(0xA9, 2, 0x85, VBLANK, 0x85, WSYNC, 0x85, VSYNC, 0x85, WSYNC, 0x85, WSYNC, 0x85, WSYNC, 0xA9, 0, 0x85, VSYNC)
 b(0xA9, 43, 0x8D, 0x96, 2)                          # TIM64T: the blank's 37 lines
 b(0xE6, FRAME)
-b(0x2C, 0x80, 2)                                    # BIT SWCHA: N right, V left
-branch(0x30, "notright"); b(0xE6, X); label("notright")
-branch(0x70, "notleft"); b(0xC6, X); label("notleft")
-b(0xA9, 0, 0x24, 0x0C); branch(0x30, "quiet"); b(0xA9, 8); label("quiet")
+if not keys:
+    b(0x2C, 0x80, 2)                                # BIT SWCHA: N right, V left
+    branch(0x30, "notright"); b(0xE6, X); label("notright")
+    branch(0x70, "notleft"); b(0xC6, X); label("notleft")
+b(0xA9, 0, 0x24, 8 if keys else 0x0C); branch(0x30, "quiet"); b(0xA9, 8); label("quiet")
 b(0x85, AUDV0, 0xA9, 4, 0x85, AUDC0, 0xA9, 17, 0x85, AUDF0)
 b(0xA5, X, 0x38, 0x85, WSYNC); label("div"); b(0xE9, 15); branch(0xB0, "div")
 b(0x49, 7, 0x0A, 0x0A, 0x0A, 0x0A, 0x85, HMP0, 0x85, RESP0)

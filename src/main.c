@@ -18,6 +18,7 @@
 // flicker still, or doesn't. Paddles turn with the stick, a pad's left
 // stick or a mouse. A game for the 2600's keypads gets the console's
 // keypads, and then the fire buttons are Reset (left) and Select (right).
+// Once 7 has been used, 7 held for a second goes on from the keypads too.
 // Controller 2 and USB pad 2 are player 2. A pad's + is Reset, - is Select.
 // 0 (a pad's Capture, or L and R together; P or F12) keeps the screen as the
 // game's picture in the browser, and 3 held for a second (a pad's Home, or
@@ -217,6 +218,9 @@ cvin_t in;
 a26keys_t kb = {.digit = -1};
 static uint8_t switches = A26_COLOUR;       // both difficulties B, as most games' manuals start
 static int plugged = -1;            // a26_ctl_t, or -1: what the game seems to read
+static bool by_seven;               // 7 has changed it in this game: then 7 held a second goes on from the keypads too
+#define SEVEN_CAME 255
+static uint8_t seven;               // in a keypad game, frames 7 has been held. SEVEN_CAME: still down from the press that chose them
 static paddle_t paddle[2];
 static uint8_t mouse_mid;
 // how far a mouse goes for a paddle's whole turn, in its counts (about 1000 to the inch, most of them)
@@ -238,6 +242,15 @@ static uint8_t dirs_of(uint32_t d) {
 }
 static uint16_t key_bit(int key) {      // the 2600's keypad: 123 456 789 *0#
     return key < 0 ? 0 : key == CVIN_STAR ? 1u << 9 : key == CVIN_HASH ? 1u << 11 : key == 0 ? 1u << 10 : (uint16_t)(1u << (key - 1));
+}
+
+// 7: the next of auto, joysticks, paddles, keypads and driving
+static void next_plugged(void) {
+    plugged = plugged == A26_DRIVING ? -1 : plugged + 1;
+    by_seven = true;
+    seven = SEVEN_CAME;                     // (this press isn't the game's)
+    const bool keypad = (plugged >= 0 ? (a26_ctl_t)plugged : a26_guess_ctl()) == A26_KEYPAD;
+    a26cv_banner(plugged < 0 ? keypad ? "  AUTO: HOLD 7 FOR NEXT" : "  AUTO CONTROLS" : keypad ? "  KEYPADS: HOLD 7 FOR NEXT" : ctl_names[plugged]);
 }
 
 void read_controls(void) {
@@ -313,18 +326,22 @@ static bool controls(void) {
                                   (h & CVIN_RIGHT ? A26_RIGHT : 0) | (h & (CVIN_FIRE_L | CVIN_FIRE_R) ? A26_FIRE : 0)), 0};
     uint8_t console = switches;
     const int pressed = cvin_key(&in);
+    const uint8_t went_down = cvin_pressed(&in);            // (asked every frame, so none is left over for a later one)
+    if (in.key != 7) seven = 0;
     // player 2 (low is pressed: bits 0-3 up, right, down, left)
     cvf_input2(&joy, &fire, &lines);
     const uint8_t j2 = (uint8_t)~joy, f2 = (uint8_t)~fire;
     stick[1] = (uint8_t)((j2 & 1 ? A26_UP : 0) | (j2 & 4 ? A26_DOWN : 0) | (j2 & 8 ? A26_LEFT : 0) | (j2 & 2 ? A26_RIGHT : 0) | (f2 & 3 ? A26_FIRE : 0));
     if (ctl == A26_KEYPAD) {
-        a26_in.keypad[0] = key_bit(in.key);
+        a26_in.keypad[0] = seven == SEVEN_CAME ? 0 : key_bit(in.key);
         a26_in.keypad[1] = key_bit(cvin_decode_key(lines));
         if (h & CVIN_FIRE_L) console |= A26_RESET;
         if (h & CVIN_FIRE_R) console |= A26_SELECT;
-        if (cvin_pressed(&in) & CVIN_UP) plugged = A26_STICK, a26cv_banner(ctl_names[A26_STICK]);
+        if (went_down & CVIN_UP) plugged = A26_STICK, a26cv_banner(ctl_names[A26_STICK]);
         photo |= h & CVIN_LEFT;
         back = h & CVIN_RIGHT;
+        // 7 is the game's, unless it has been going through the types: then a second of it goes on
+        if (in.key == 7 && by_seven && seven < 60 && ++seven == 60) next_plugged();
     } else {
         if (in.key == 1 || in.key == CVIN_HASH) console |= A26_RESET;
         if (in.key == 2 || in.key == CVIN_STAR) console |= A26_SELECT;
@@ -340,8 +357,7 @@ static bool controls(void) {
             switches ^= A26_DIFF1_A;
             a26cv_banner(switches & A26_DIFF1_A ? "  RIGHT DIFFICULTY A" : "  RIGHT DIFFICULTY B");
         } else if (pressed == 7) {
-            plugged = plugged == A26_DRIVING ? -1 : plugged + 1;
-            a26cv_banner(plugged < 0 ? "  AUTO CONTROLS" : ctl_names[plugged]);
+            next_plugged();
         } else if (pressed == 8) {
             a26_power();
             a26cv_start();
@@ -465,6 +481,8 @@ static a26_rate_t rate;                 // 60 pictures a second, or 30 (a26rate.
 static void play(void) {
     switches = A26_COLOUR;
     plugged = -1;
+    by_seven = false;
+    seven = 0;
     cvin_pressed(&in);
     cvin_key(&in);
     memset(&a26_in, 0, sizeof a26_in);

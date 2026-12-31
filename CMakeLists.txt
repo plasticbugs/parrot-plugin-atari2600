@@ -52,6 +52,6 @@ cvcart_features(atari_2600 PADS KEYBOARD MOUSE PSRAM CARD)
 
 # The plugin (docs/plugin-rules.md): the ID is yours for good; the version
 # is the release's tag without its v.
-cvcart_plugin(atari_2600 ID parrotcart.atari2600 NAME "Atari 2600" VERSION 0.1.3 BY "Parrot Cart" USES standalone
+cvcart_plugin(atari_2600 ID parrotcart.atari2600 NAME "Atari 2600" VERSION 0.1.4 BY "Parrot Cart" USES standalone
               ICON src/icon.txt README README.md FILE A2600.CVP
               HOME "/Atari 2600" OPENS .a26 .bin FILE_ICON src/file_icon.txt)

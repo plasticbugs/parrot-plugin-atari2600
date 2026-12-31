@@ -24,13 +24,15 @@ The cart makes the pictures itself. The first time you rest on a game it keeps a
 - Keypad 3: the colors. Auto is best for most games. If something is still hard to see, the next two shift every color a little and make the lighter grays white. The fourth is for a PAL or NTSC game whose colors look wrong: it uses the other kind's. The cart remembers it for each game.
 - Keypad 3 held for a second, or a pad's Home button: back to the list of games.
 - Keypad 4: color or black and white. 5 and 6: the left and right difficulty switches. Both start at B.
-- Keypad 7: what's plugged in. It goes through auto, joystick, paddles, keypads and driving. Auto picks by what the game reads.
+- Keypad 7: what's plugged in. It goes through auto, joystick, paddles, keypads and driving. Auto picks by what the game reads. On keypads, hold 7 for a second to go on.
 - Keypad 8: turn the 2600 off and on. A 32 in 1 cart goes to its next game.
 - Keypad 9: show flickering sprites as they are, or hold them still.
 - Controller 2, or a second USB pad: player 2.
 - Paddles: a USB mouse is the best way to turn one. Its left or right button is fire, and the wheel's button (or M on a keyboard) changes the speed. The stick and a pad's left stick turn it too. Player 2 has the second paddle. The third and fourth stay still.
+- Real Atari paddles don't work in the console's controller ports. The ports only see switches that are on or off, and a paddle's knob isn't one. Use a mouse, the roller, a pad's left stick or the ColecoVision's stick.
 - The Super Action Controller's roller turns the paddle too, and steers games made for the driving controller, such as Indy 500. Hold one of its two lower buttons for half a second to change the roller's speed. The steering wheel should work too, but we haven't tried it.
-- Games for the 2600's keypads use the console's keypad. Then the left fire button is Reset, the right one is Select, and up on the stick goes back to a joystick.
+- Atari's driving controller works in a controller port. Press 7 until it says JOYSTICKS, then plug it in. With a Y adapter, the keypad on the same port may stop working until you unplug it. A USB keyboard's number keys still work.
+- Games for the 2600's keypads use the console's keypad. Then the left fire button is Reset, the right one is Select, and up on the stick goes back to a joystick. Key 7 is the game's too, until you've used it to change what's plugged in. After that, a short press is the game's and holding it for a second goes on.
 - A USB pad: the d-pad or left stick is the stick, any face button is fire, + is Reset and - is Select.
 - RESET, or both fire buttons and \* held for 2 seconds: back to the cart's menu.
 
@@ -81,7 +83,7 @@ ninja -C build
 ```
 
 - docs/getting-started.md: installing the tools, and using the card
-- docs/testing.md: `test/run.sh a2600 a2600-game a2600-list a2600-open a2600-core` tries it on a model of the console, with a small program of our own
+- docs/testing.md: `test/run.sh a2600 a2600-game a2600-types a2600-list a2600-open a2600-core` tries it on a model of the console, with a small program of our own
 - docs/simulator.md: `sim/run.sh src` plays it in a window
 - docs/BENCH.md: how fast it is, and how to measure it
 - tools/titles.py: makes `TITLES.DAT` from MAME's software list

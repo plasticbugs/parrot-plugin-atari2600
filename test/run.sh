@@ -285,6 +285,27 @@ if wanted a2600-game; then                                  # a small program of
         PC_SCRIPT="2500:joy=left+fire 2800:joy= 3000:pad=right+south 3300:pad= 3500:mouse=40,20,1,0 3700:key=5 3800:key= 4000:key=8 4100:key= 4200:key=9 4300:key= 4500:key=3 5800:key= 6000:snap=browser 7000:joy=fire 7200:joy=" \
         run a2600-game "$kit/src" $lib2600 'usb: the port is a host' 'note "2600 [0-9]*/s' 'psg 80' 'back to the menu'
 fi
+if wanted a2600-types; then                                 # keypad 7, what's plugged in: every type by 7 alone, and a keypad game keeps its 7
+    python3 "$kit/test/a26/mkrom.py" "$out/test.a26"
+    python3 "$kit/test/a26/mkrom.py" "$out/keys.a26" keys
+    card "MS-DOS FAT32:MBRSPUD:fat32" "$out/test.a26=/Atari 2600/TEST.A26" "$out/keys.a26=/Atari 2600/KEYS.A26"
+    # a joystick game, from the console's keypad (up was used before), a USB keyboard and a USB pad's up
+    # shellcheck disable=SC2086
+    PC_CARD=$out/card-fat32.cdr PC_OPEN="/Atari 2600/TEST.A26" PC_END=18500 \
+        PC_SCRIPT="2500:joy=up 2600:joy= 3000:key=7 3100:key= 3200:snap=s1 3500:key=7 3600:key= 3700:snap=s2 4000:key=7 4100:key= 4200:snap=s3 4500:key=7 4600:key= 5800:snap=s4 6000:joy=up 6100:joy= 6200:snap=s5 7000:key=7 7100:key= 7400:key=7 7500:key= 8000:key=7 8950:snap=s6 9150:snap=s7 9300:key= 9800:snap=s8 10300:key=7 10400:key= 10500:snap=s9 11000:key=7 11100:key= 11200:snap=s10 11600:keydown=24 11700:keyup=24 12100:keydown=24 12200:snap=s11 13900:snap=s12 14000:keyup=24 14300:keydown=24 15500:snap=s13 15600:keyup=24 16000:keydown=24 16100:keyup=24 16300:keydown=24 16400:keyup=24 16600:keydown=24 16700:keyup=24 16900:keydown=24 17000:keyup=24 17100:snap=s14 17300:pad=up 17400:pad= 17500:snap=s15" \
+        run a2600-types "$kit/src" $lib2600 'back to the menu'
+    python3 -I "$kit/test/a26/seen.py" "$out/a2600-types" s1=JOYSTICKS s2=PADDLES "s3=KEYPADS: HOLD 7 FOR NEXT" s4= s5=JOYSTICKS s6= \
+        "s7=DRIVING CONTROLLERS" "s8=DRIVING CONTROLLERS" "s9=AUTO CONTROLS" s10=JOYSTICKS "s11=KEYPADS: HOLD 7 FOR NEXT" s12= \
+        "s13=DRIVING CONTROLLERS" "s14=KEYPADS: HOLD 7 FOR NEXT" s15=JOYSTICKS || status=1
+    # a keypad game: 7 held for 3 seconds is the game's. Once 7 has changed the type, its taps are the game's and a second goes on
+    # shellcheck disable=SC2086
+    PC_CARD=$out/card-fat32.cdr PC_OPEN="/Atari 2600/KEYS.A26" PC_END=17000 \
+        PC_SCRIPT="3000:key=7 5900:snap=k1 6000:key= 6500:joy=up 6600:joy= 6700:snap=k2 7000:key=7 7100:key= 7200:snap=k3 7500:key=7 7600:snap=k4 8700:key= 9400:key=7 9600:key= 9900:snap=k5 10300:key=7 11500:snap=k6 11600:key= 12000:key=7 12100:key= 12200:snap=k7 12700:key=7 13900:snap=k8 14000:key= 14400:key=7 14500:key= 14700:key=7 14800:key= 15500:joy=right 16250:snap=k9 16300:joy=" \
+        run a2600-types-keys "$kit/src" $lib2600 'back to the menu'
+    python3 -I "$kit/test/a26/seen.py" "$out/a2600-types-keys" quiet:2500-2950 tone:3100-5950 k1= quiet:6100-6450 k2=JOYSTICKS k3=PADDLES \
+        "k4=KEYPADS: HOLD 7 FOR NEXT" quiet:7600-9350 tone:9500-9600 quiet:9700-10250 k5= tone:10400-11200 "k6=DRIVING CONTROLLERS" \
+        "k7=AUTO: HOLD 7 FOR NEXT" quiet:12150-12650 tone:12800-13600 k8=JOYSTICKS "k9=HOLD IT FOR THE GAMES" || status=1
+fi
 if wanted a2600-list; then                                  # the browser, from no pictures: three games, one in a zip in a folder, one spoiled
     python3 "$kit/test/a26/mkrom.py" "$out/test.a26"
     python3 "$kit/test/a26/mkrom.py" "$out/pal.a26" pal

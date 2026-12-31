@@ -1,14 +1,10 @@
-Going back to the cart's menu is quick again on a Collectorvision Phoenix. It took about 30 seconds.
+Keypad 7 now goes through every kind of controller. It used to stop at the keypads, because a keypad game needs its 7. There, hold 7 for a second to go on. The message on the screen says so too.
 
-The Super Action Controller's roller has changed too, after its first try on a real one:
+Choosing the keypads could also jump straight back to a joystick if you had pushed the stick up earlier. That's fixed.
 
-- It turns the paddle the right way.
-- A turn goes much further.
-- It has three speeds. Hold one of the controller's two lower buttons for half a second to change it. The cart remembers which you picked.
+The README now says how to use Atari's own driving controller, and what to use in place of Atari's paddles, which can't work in the console's ports.
 
-If you have a Super Action Controller, you can help us get the speed right. Changing the speed also shows how many steps the roller made, such as `R12 L3`. Hold the button once, turn the roller one full turn to the right, hold the button again, and tell us the two numbers.
-
-A mouse, a USB pad and the joystick work as they did.
+Everything else works as it did in 0.1.3.
 
 `TITLES.DAT`, below, hasn't changed. If you have it from an earlier version, keep it.
 
